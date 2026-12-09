@@ -54,7 +54,7 @@
   checkbox.value = 'Yes';
   checkbox.required = true;
   const wording = document.createElement('span');
-  wording.textContent = event.consent_question;
+  wording.textContent = event.consent_label || event.consent_question;
   consent.append(checkbox, wording);
   container.append(consent);
 })();

@@ -3,7 +3,8 @@ window.WEBINAR_CONFIG = {
     id: 'QdG_zn3VRG-vIw7TKMWJqg',
     ticket_type_id: '',
     registration_source: 'Impatient website',
-    consent_question: 'This event is run by Impatient in partnership with Within3 and by signing up you give us and Within3 permission to send you relevant marketing. We are careful with your data and you can unsubscribe at any time.',
+    consent_question: "This event is run in partnership with Within3. Please acknowledge that you accept you may be contacted by Impatient Health or Within3, post-event. If you do not wish to share your details, the session will be available on Youtbe after the event.\nWe do not share your information further and you can unsubscribe at any time",
+    consent_label: "This event is run in partnership with Within3. Please acknowledge that you accept you may be contacted by Impatient Health or Within3, post-event. If you do not wish to share your details, the session will be available on YouTube after the event. We do not share your information further and you can unsubscribe at any time",
     questions: [
       {
         field: 'question_one',

@@ -1,4 +1,4 @@
-import {HttpError,safeFetch,parseJson,hash,now,audit,b64} from './util.mjs';
+import {HttpError,safeFetch,parseJson,hash,now,audit,b64,unb64} from './util.mjs';
 import {settings} from './store.mjs';
 import {render} from './render.mjs';
 import {publicImage,assetBytes,imageExtension} from './assets.mjs';
@@ -37,6 +37,10 @@ export async function reserveNumber(env,w) {
 }
 
 export async function pageFiles(env,w,origin,number) {
+  const folder = typeof number==='number' && Number.isSafeInteger(number) && number>0
+    ? 'webinar'+number
+    : typeof number==='string' && /^practice\/[a-z0-9-]+$/.test(number) ? number : null;
+  if (!folder) throw new HttpError(400,'Invalid publication destination.');
   const {document} = parseHTML(render(w,{origin}));
   const resources = new Map();
   for (const el of document.querySelectorAll('img[src],script[src],link[rel="stylesheet"],link[rel*="icon"]')) {
@@ -73,13 +77,13 @@ export async function pageFiles(env,w,origin,number) {
       const css = new TextDecoder().decode(bytes).replace(/url\(['"]?(?:\/?assets\/)?playfair-bold-italic\.ttf['"]?\)/g,'url(playfair-bold-italic.ttf)');
       bytes = new TextEncoder().encode(css);
       const assetBase = origin+'/template-assets/'+w.data.template+'/assets/';
-      files.push({path:`webinar${number}/assets/playfair-bold-italic.ttf`,bytes:await assetBytes(await env.ASSETS.fetch(assetBase+'playfair-bold-italic.ttf'))});
-      files.push({path:`webinar${number}/assets/Playfair-OFL.txt`,bytes:await assetBytes(await env.ASSETS.fetch(assetBase+'Playfair-OFL.txt'))});
+      files.push({path:`${folder}/assets/playfair-bold-italic.ttf`,bytes:await assetBytes(await env.ASSETS.fetch(assetBase+'playfair-bold-italic.ttf'))});
+      files.push({path:`${folder}/assets/Playfair-OFL.txt`,bytes:await assetBytes(await env.ASSETS.fetch(assetBase+'Playfair-OFL.txt'))});
     }
-    files.push({path:`webinar${number}/`+local,bytes});
+    files.push({path:folder+'/'+local,bytes});
   }
-  files.push({path:`webinar${number}/index.html`,bytes:new TextEncoder().encode('<!doctype html>\n'+document.documentElement.outerHTML)});
-  files.push({path:`webinar${number}/.studio.json`,bytes:new TextEncoder().encode(JSON.stringify({webinar_id:w.id}))});
+  files.push({path:folder+'/index.html',bytes:new TextEncoder().encode('<!doctype html>\n'+document.documentElement.outerHTML)});
+  files.push({path:folder+'/.studio.json',bytes:new TextEncoder().encode(JSON.stringify({webinar_id:w.id}))});
   return [...new Map(files.map(x=>[x.path,x])).values()];
 }
 
@@ -126,4 +130,56 @@ export async function publish(env,w,origin,who) {
   await env.DB.prepare('UPDATE webinars SET number=?,status=?,updated_at=?,revision=revision+1 WHERE id=?').bind(number,'published',now(),w.id).run();
   await audit(env,who,w.id,'published',{number,commit:commit.sha});
   return {url:`https://www.impatient.health/webinars/webinar${number}/`,commit:commit.sha,state:'Publishing — GitHub Pages may take a few minutes.'};
+}
+
+// Practice publishing uses a separate branch and an authenticated Studio URL.
+// It exercises the real GitHub credential without changing main or the sequence.
+export async function publishPractice(env,w,origin,who) {
+  if (w.mode!=='practice') throw new HttpError(400,'Only a practice webinar can use this destination.');
+  if (!w.data.registrationTest || !w.data.emailConfirmed || w.status!=='practice-ready')
+    throw new HttpError(409,'Verify your test registration and confirm its joining email first.');
+  if (!/^[a-z0-9-]+$/.test(w.id)) throw new HttpError(400,'Invalid practice webinar.');
+  const folder='practice/'+w.id, branch='studio-practice-'+w.id;
+  const files=await pageFiles(env,w,origin,folder), tree=[];
+  for (const f of files) {
+    const blob=await github(env,repo+'/git/blobs','POST',{content:b64(f.bytes),encoding:'base64'});
+    tree.push({path:f.path,mode:'100644',type:'blob',sha:blob.sha});
+  }
+  let head;
+  try { head=await github(env,repo+'/git/ref/heads/'+branch); }
+  catch(e) {
+    if(e.upstreamStatus!==404) throw e;
+    const main=await github(env,repo+'/git/ref/heads/main');
+    try { await github(env,repo+'/git/refs','POST',{ref:'refs/heads/'+branch,sha:main.object.sha}); }
+    catch(error) { if(error.upstreamStatus!==422) throw error; }
+    head=await github(env,repo+'/git/ref/heads/'+branch);
+  }
+  const old=await github(env,repo+'/git/commits/'+head.object.sha);
+  const t=await github(env,repo+'/git/trees','POST',{base_tree:old.tree.sha,tree});
+  const commit=await github(env,repo+'/git/commits','POST',{
+    message:'Publish practice page: '+w.data.title.replace(/\*/g,''),tree:t.sha,parents:[head.object.sha]
+  });
+  await github(env,repo+'/git/refs/heads/'+branch,'PATCH',{sha:commit.sha,force:false});
+  const check=await github(env,repo+'/git/trees/'+t.sha+'?recursive=1');
+  if (check.truncated || tree.some(file=>!check.tree.some(saved=>saved.path===file.path && saved.sha===file.sha)))
+    throw new HttpError(502,'The published practice files could not be verified. Try publishing again.');
+  await audit(env,who,w.id,'practice_published',{branch,commit:commit.sha,files:tree.length});
+  return {url:origin+'/practice/'+w.id+'/',branch,commit:commit.sha,folder,files:tree,
+    state:'Practice page published and checked. No webinar number was used.'};
+}
+
+export async function practiceFile(env,webinarId,filename='index.html') {
+  const row=await env.DB.prepare('SELECT data FROM artifacts WHERE webinar_id=? AND kind=? ORDER BY created_at DESC LIMIT 1')
+    .bind(webinarId,'publish-practice').first();
+  if(!row) return null;
+  const publication=JSON.parse(row.data);
+  const file=publication.files.find(x=>x.path===publication.folder+'/'+filename);
+  if(!file || filename.startsWith('.')) throw new HttpError(404,'Practice file not found.');
+  const blob=await github(env,repo+'/git/blobs/'+file.sha);
+  if(blob.encoding!=='base64') throw new HttpError(502,'The practice file could not be read.');
+  const type={html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'text/javascript; charset=utf-8',
+    ttf:'font/ttf',txt:'text/plain; charset=utf-8',png:'image/png',jpg:'image/jpeg',webp:'image/webp',gif:'image/gif',ico:'image/x-icon'}[filename.split('.').pop()];
+  return new Response(unb64(blob.content.replace(/\s/g,'')),{headers:{
+    'content-type':type||'application/octet-stream','cache-control':filename==='index.html'?'private, no-store':'private, max-age=300',
+    'x-content-type-options':'nosniff','referrer-policy':'strict-origin-when-cross-origin'}});
 }

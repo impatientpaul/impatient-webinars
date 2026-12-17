@@ -6,9 +6,9 @@ import {database,brief,webinar} from './helpers.mjs';
 import {validateData} from '../src/domain.mjs';
 import {cloneWebinar} from '../src/clone.mjs';
 import {exampleBrief} from '../src/examples.mjs';
-import {pageFiles,checkFolderOwnership} from '../src/github.mjs';
+import {pageFiles,checkFolderOwnership,publishPractice,practiceFile} from '../src/github.mjs';
 import {publicImageURL,publicImage,assetBytes,imageExtension} from '../src/assets.mjs';
-import {setSetting} from '../src/store.mjs';
+import {setSetting,artifact} from '../src/store.mjs';
 import {parseHTML} from 'linkedom';
 
 const ASSETS={async fetch(url){try{return new Response(await readFile(path.join('dist',new URL(url).pathname)));}catch{return new Response('',{status:404});}}};
@@ -61,4 +61,51 @@ test('Publishing refuses to overwrite a folder owned by another workflow',async(
     marker=true;await assert.rejects(()=>checkFolderOwnership(env,'root',98,'ours'));
     owner='ours';await assert.doesNotReject(()=>checkFolderOwnership(env,'root',98,'ours'));
   }finally{globalThis.fetch=original;}
+});
+
+test('Practice publishing exercises GitHub without changing main or allocating a number',async()=>{
+  const original=globalThis.fetch,env={DB:database(),SETTINGS_KEY:'test-key',GITHUB_TOKEN:'synthetic',ASSETS};
+  const w=await webinar(env,{...exampleBrief('fireside'),registrationTest:{questions:true,consent:true,tracking:true},emailConfirmed:true});
+  const requests=[],blobs=new Map();let branchExists=false,tree=[];
+  globalThis.fetch=async(url,init={})=>{
+    const u=new URL(url),method=init.method||'GET',data=init.body?JSON.parse(init.body):null;
+    requests.push({path:u.pathname,method,data});
+    if(u.pathname.endsWith('/git/blobs')&&method==='POST'){
+      const sha='blob-'+blobs.size;blobs.set(sha,data);return Response.json({sha});
+    }
+    if(u.pathname.includes('/git/blobs/'))return Response.json(blobs.get(u.pathname.split('/').pop()));
+    if(u.pathname.endsWith('/git/ref/heads/main'))return Response.json({object:{sha:'main-head'}});
+    if(u.pathname.includes('/git/ref/heads/studio-practice-'))return branchExists?Response.json({object:{sha:'main-head'}}):Response.json({message:'Not Found'},{status:404});
+    if(u.pathname.endsWith('/git/refs')&&method==='POST'){branchExists=true;return Response.json({ref:data.ref});}
+    if(u.pathname.endsWith('/git/commits/main-head'))return Response.json({tree:{sha:'main-tree'}});
+    if(u.pathname.endsWith('/git/trees')&&method==='POST'){tree=data.tree;return Response.json({sha:'practice-tree'});}
+    if(u.pathname.endsWith('/git/commits')&&method==='POST')return Response.json({sha:'practice-commit'});
+    if(u.pathname.includes('/git/refs/heads/studio-practice-')&&method==='PATCH')return Response.json({object:{sha:data.sha}});
+    if(u.pathname.endsWith('/git/trees/practice-tree'))return Response.json({tree,truncated:false});
+    throw new Error('Unexpected GitHub operation: '+method+' '+u.pathname);
+  };
+  try{
+    const result=await publishPractice(env,w,'https://studio.example.com','tester@example.com');
+    assert.equal(result.url,'https://studio.example.com/practice/'+w.id+'/');
+    assert(tree.length>5);assert(tree.every(f=>f.path.startsWith('practice/'+w.id+'/')));
+    assert(!requests.some(r=>r.method!=='GET'&&r.path.endsWith('/heads/main')));
+    assert.equal((await env.DB.prepare('SELECT COUNT(*) AS count FROM publication_reservations').first()).count,0);
+    assert.equal((await env.DB.prepare('SELECT number FROM webinars WHERE id=?').bind(w.id).first()).number,null);
+    await artifact(env,w.id,'publish-practice',result);
+    const response=await practiceFile(env,w.id);
+    assert.equal(response.headers.get('content-type'),'text/html; charset=utf-8');
+    assert.equal(response.headers.get('cache-control'),'private, no-store');
+    const html=await response.text();
+    assert.match(html,/assets\/[a-f0-9]+\.js/);
+    assert.match(html,new RegExp('/api/public/'+w.id+'/register'));
+    await assert.rejects(()=>practiceFile(env,w.id,'../../studio/src/worker.mjs'));
+    await assert.rejects(()=>practiceFile(env,w.id,'.studio.json'));
+  }finally{globalThis.fetch=original;}
+});
+
+test('Practice publishing refuses a live draft or an unverified registration',async()=>{
+  const env={DB:database(),ASSETS},w={id:'test',mode:'practice',status:'practice-ready',data:exampleBrief('panel')};
+  await assert.rejects(()=>publishPractice(env,w,'https://studio.example.com','tester'),/Verify your test registration/);
+  await assert.rejects(()=>publishPractice(env,{...w,mode:'live'},'https://studio.example.com','tester'),/Only a practice webinar/);
+  await assert.rejects(()=>pageFiles(env,w,'https://studio.example.com','../../webinar95'),/Invalid publication destination/);
 });

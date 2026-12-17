@@ -10,7 +10,7 @@ The live checks passed for administrator setup and sign-in, all three practice-p
 
 The separate Studio Zoom app is now active and centrally connected. On 17 December 2026, Studio created one labelled practice event for 10 February 2027 at 15:00 London, configured both registration questions and consent, opened registration, and registered the acceptance tester. Readback verified the ticket, both answers, consent and tracking source. A repeated submission returned `already_registered` without a second ticket. One matching Zoom confirmation email was found in the tester's inbox. The practice event and its temporary acceptance account remain for review. No webinar number was allocated and existing webinars were unchanged.
 
-**Real Zoom registration has passed; GitHub publishing has not.** The central GitHub publishing credential and the owner's permanent Studio login still need setup. The existing Impatient Webinar Registration app is unchanged. Studio remains an internal acceptance build, not ready for team release.
+**Real Zoom registration has passed; live publishing verification is still pending.** The repository-scoped GitHub publishing credential is now stored as an encrypted Worker secret, with Contents read/write for `impatientpaul/impatient-webinars` and an expiry of 17 March 2027. The owner's permanent Studio login still needs setup. The existing Impatient Webinar Registration app is unchanged. Studio remains an internal acceptance build, not ready for team release.
 
 Video, preparation materials, polls and reports are outside this release. Their earlier implementation files remain in the repository, but their app routes are disabled and they aren't offered in the interface. Continue using the existing video service.
 
@@ -22,7 +22,7 @@ Video, preparation materials, polls and reports are outside this release. Their 
 4. Test registration, check the saved answers and confirm that exactly one joining email arrived.
 5. Create a live copy, test that separate event and publish. Studio assigns the next webinar number and creates partner tracking links.
 
-Practice pages use `/practice/<uuid>/` and never allocate a webinar number. A live copy starts without a Zoom ID, ticket ID or carried-over test result. It owns a separate copy of its images.
+Practice pages use `/practice/<uuid>/` and never allocate a webinar number. The new “Test publishing” step writes the exact static page bundle to its own `studio-practice-<uuid>` branch, reads back its file manifest, and serves the pinned files through the signed-in practice URL. It never updates `main`. This step has passed local regression checks but still needs deployment and a live acceptance run. Practice copy and images are saved in the GitHub repository, so use past or approved public material when testing. A live copy starts without a Zoom ID, ticket ID or carried-over test result. It owns a separate copy of its images.
 
 ## Deployment and administrator setup
 
@@ -39,7 +39,7 @@ npm run deploy
 
 The D1 database already exists in Paul's Cloudflare account. Its identifier is in `wrangler.jsonc`. Don't create another database when updating this deployment.
 
-Two infrastructure secrets and three Zoom connection secrets are configured on the Worker. Their values must never be put in GitHub, client-side code or logs.
+Two infrastructure secrets, three Zoom connection secrets and the GitHub publishing secret are configured on the Worker. Their values must never be put in GitHub, client-side code or logs.
 
 | Variable | Purpose |
 | --- | --- |
@@ -48,7 +48,7 @@ Two infrastructure secrets and three Zoom connection secrets are configured on t
 | `ZOOM_ACCOUNT_ID` | Zoom account identifier for the separate Studio app. |
 | `ZOOM_CLIENT_ID` | Client identifier for the separate Studio app. |
 | `ZOOM_CLIENT_SECRET` | Server-to-Server OAuth secret for the separate Studio app. |
-| `GITHUB_TOKEN` | Planned repository-scoped publishing credential; not yet configured. |
+| `GITHUB_TOKEN` | Configured repository-scoped publishing credential; expires 17 March 2027. |
 
 Create the first administrator on the initial setup screen, then connect the services in Settings. Colleagues don't need Cloudflare or repository credentials. The Studio interface can later use a separate company hostname without changing existing webinar routing.
 
@@ -108,7 +108,7 @@ Publishing requires a verified Zoom registration and confirmation of the joining
 
 - Create the real administrator and an editor; verify the editor can't read connection values or change team access.
 - Complete a browser-driven acceptance pass with the owner's permanent account. The deployed registration API has passed real Zoom event, ticket, question, consent, tracking and email checks. Duplicate and lost-response handling also have automated regression coverage.
-- Verify publishing using a disposable non-numbered destination before releasing a real numbered page. Check all assets, the company-domain registration flow and partner attribution.
+- Deploy and run the new practice-publishing check. Verify every bundled asset and the practice registration flow. Production company-domain publishing still needs a separate acceptance check before releasing a real numbered page.
 - Review laptop/mobile and light/dark OS settings with real event content.
 
 Known limits: importing an existing Zoom event isn't implemented; Zoom panelist invitations and account-specific production settings need further configuration; published pages are locked rather than supporting versioned edits. These remain visible release limitations, not completed capabilities.

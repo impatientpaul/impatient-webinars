@@ -1,0 +1,60 @@
+name: Webinar router and registration
+
+# Checks every change, then:
+#   - pushes to main deploy the live router (www.impatient.health/webinars/*)
+#   - pushes to claude/** or rehearsal/** branches deploy the staging copy (test pages only)
+# Needs one repository secret, CLOUDFLARE_API_TOKEN, with "Edit Cloudflare Workers" permission.
+# Zoom credentials are stored in Cloudflare, not here.
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'claude/**', 'rehearsal/**']
+    paths:
+      - 'worker/**'
+      - '*/event-config.js'
+      - '.github/workflows/webinar-worker.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: webinar-worker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the approved-event list from each page's event-config.js
+        run: node worker/build-events.mjs
+      - name: Offline tests (Zoom is mocked)
+        run: node --test worker/test/worker.test.mjs
+
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node worker/build-events.mjs
+      - name: Stop if Cloudflare isn't connected yet
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN isn't set, so nothing was deployed. See README: 'One-off setup'."
+            exit 1
+          fi
+      - name: Deploy
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TARGET: ${{ github.ref == 'refs/heads/main' && '' || 'staging' }}
+        run: npx --yes wrangler@4 deploy --env="$TARGET"

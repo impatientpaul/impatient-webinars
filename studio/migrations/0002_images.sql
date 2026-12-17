@@ -1,0 +1,15 @@
+CREATE TABLE IF NOT EXISTS image_objects (
+  key TEXT PRIMARY KEY, upload_id TEXT NOT NULL, mime TEXT NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0, complete INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS image_parts (
+  key TEXT NOT NULL REFERENCES image_objects(key) ON DELETE CASCADE,
+  part INTEGER NOT NULL, etag TEXT NOT NULL, size INTEGER NOT NULL,
+  PRIMARY KEY (key, part)
+);
+CREATE TABLE IF NOT EXISTS image_chunks (
+  key TEXT NOT NULL REFERENCES image_objects(key) ON DELETE CASCADE,
+  part INTEGER NOT NULL, chunk INTEGER NOT NULL, data BLOB NOT NULL,
+  PRIMARY KEY (key, part, chunk)
+);

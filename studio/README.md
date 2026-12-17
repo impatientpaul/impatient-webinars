@@ -1,77 +1,66 @@
 # Impatient Webinar Studio
 
-Private internal application for creating webinars with centrally managed connections. The public webinar pages remain static folders in `impatientpaul/impatient-webinars` and keep the historic `/webinars/webinarNN/` sequence. This application is separate from the existing Cloudflare router and all existing registration services.
+An internal app for creating a branded landing page, configuring its Zoom event, testing registration and publishing it to the existing webinar sequence. Colleagues use one Studio login; an administrator connects the services once.
 
-## Current status
+## Current release
 
-The application builds. Its 24 automated tests pass, including time-zone conversion, template rendering, complete static asset bundles, image-copy isolation, protection against publishing-number collisions, encryption, validation, duplicate registrations and recovery from a lost Zoom response. A synthetic FFmpeg video test checks trimming, a removed section, intro/outro and audio. The editor and panel layout have been checked in a browser using a synthetic local account, including the mobile preview and registration form.
+Deployed at https://impatient-webinar-studio.paulsimms.workers.dev/ on Cloudflare Workers, Workflows and D1. It uses the Free plan. R2 and Containers are not configured or required. Existing webinar pages, routing and registration services are unchanged.
 
-**It is not yet deployed or verified against live Zoom, Google, GitHub publishing, OpenAI, YouTube or Cloudflare Containers. Do not give it to the team until the acceptance checks below pass.** A local preview is not proof that the connected workflow works.
+The live checks passed for administrator setup and sign-in, all three practice-page previews, image upload and readback, copying a practice page to a separate live draft, and sign-out. No webinar number or Zoom event was created by those checks. Disposable test accounts and drafts were removed afterwards.
 
-Cloudflare deployment access was connected on 17 December 2026. The separate `impatient-webinar-studio` D1 database exists and migration `0001.sql` has been applied. No existing router or webinar was changed. Deployment is waiting for approval to enable Workers Paid (required for Containers) and activate R2. Neither paid service has been enabled. Service connections and the initial Studio administrator are still to be configured.
+**Real Zoom registration and GitHub publishing have not passed acceptance testing.** Their central connections and the initial real administrator still need setup. The Zoom sign-in attempt was rejected. The app is available for setup and internal review, not ready for team release.
 
-## What the colleague does
+Video, preparation materials, polls and reports are outside this release. Their earlier implementation files remain in the repository, but their app routes are disabled and they aren't offered in the interface. Continue using the existing video service.
 
-1. Sign in to Studio and start a practice webinar.
-2. Paste the approved copy or link its Google Doc. Choose a future date and add the speakers.
-3. Choose Panel, Fireside or Oxford debate. Open the real example, choose the images and check the laptop/mobile preview.
-4. Review the two registration questions and the consent wording. Let Studio create and configure the separate Zoom event.
-5. Register, verify the ticket and its answers in Zoom, then confirm the joining email arrived.
-6. When ready, create a live version. Test its separate registration before publishing. Studio assigns a number at this point and creates partner tracking links.
-7. Use Preparation, Polls, Recording and Report for the rest of production. External approval, speaker relationships and the live production remain human tasks.
+## Daily workflow
 
-Practice pages use `/practice/<uuid>/`. They never allocate a webinar number or reuse the old event's audience. Copying a practice page to live creates a new draft with no Zoom ID, no ticket ID and no carried-over test result.
+1. Start in Practice. Paste the approved copy, choose a future date and add the speakers.
+2. Choose Panel, Fireside or Oxford debate. Open its example, choose the images and check the laptop and mobile previews.
+3. Review the two registration questions and consent wording. Studio creates a separate Zoom event.
+4. Test registration, check the saved answers and confirm that exactly one joining email arrived.
+5. Create a live copy, test that separate event and publish. Studio assigns the next webinar number and creates partner tracking links.
 
-## Deployment
+Practice pages use `/practice/<uuid>/` and never allocate a webinar number. A live copy starts without a Zoom ID, ticket ID or carried-over test result. It owns a separate copy of its images.
 
-This section is for the one-off administrator setup, not the colleague's daily workflow.
+## Deployment and administrator setup
 
-Requirements: Node 24, npm, an authenticated Cloudflare deployment connection, Workers/Workflows, D1, R2 and Containers. Container image builds need Docker or a prebuilt image in a Cloudflare-accessible registry. No Docker daemon was available in the development environment; the container configuration has not been deployment-tested.
+Requirements: Node 24, npm and a Cloudflare deployment connection with Workers, Workflows and D1 access.
 
 ```sh
 cd studio
 npm ci
-npm run build
 npm test
-npx wrangler d1 create impatient-webinar-studio
-npx wrangler r2 bucket create impatient-webinar-studio-files
-```
-
-The D1 creation step is already complete in Paul's account; don't create another database there. For a new account, create the resources and replace the database ID below as usual.
-
-Put the returned D1 database ID into `wrangler.jsonc`. The ID is a deployment identifier, not a secret. Apply the database migration and set these two Worker secrets through Cloudflare's secure entry mechanism:
-
-| Variable | Purpose |
-| --- | --- |
-| `SETTINGS_KEY` | Random encryption key, at least 32 random bytes. Encrypts stored service connections and registrant details. Back it up securely; losing it makes stored data unreadable. |
-| `BOOTSTRAP_TOKEN` | Random initial setup code. Allows creation of the first administrator only; remove it after setup. |
-
-```sh
+npm run build
 npm run db:migrate
 npm run deploy
 ```
 
-Create the administrator through the app's initial setup screen. Connect the services in Settings. Do not store their values in source, GitHub, a client-side script or deployment logs. Configure a separate Studio hostname only after the application has passed its checks; no change is required to the existing webinar router for the app's own interface.
+The D1 database already exists in Paul's Cloudflare account. Its identifier is in `wrangler.jsonc`. Don't create another database when updating this deployment.
 
-`node scripts/check-deploy.mjs` performs a dry run of the Worker/asset/Workflow build without the container. It deliberately does not prove that the media container can deploy.
+Two Worker secrets are required. Their values must never be put in GitHub, client-side code or logs.
+
+| Variable | Purpose |
+| --- | --- |
+| `SETTINGS_KEY` | Random encryption key, at least 32 random bytes. Protects connections and registrant details. Back it up securely: losing it makes that data unreadable. |
+| `BOOTSTRAP_TOKEN` | Random setup code for creating the first administrator. Remove it after setup. |
+
+Create the first administrator on the initial setup screen, then connect the services in Settings. Colleagues don't need Cloudflare or repository credentials. The Studio interface can later use a separate company hostname without changing existing webinar routing.
 
 ## Central connections
 
-These values are encrypted in D1 by `SETTINGS_KEY`; the UI returns presence flags only.
+Connection values are encrypted in D1. The interface returns presence flags, not saved secrets.
 
-| Stored setting | Purpose |
+| Setting | Use |
 | --- | --- |
 | `zoomAccount`, `zoomClient`, `zoomSecret` | Zoom Server-to-Server OAuth account, app ID and app secret. |
-| `zoomHub` | Approved existing hub for newly created Zoom Events. |
-| `githubToken` | Fine-grained token for `impatientpaul/impatient-webinars`, repository contents read/write. Use a dedicated installation or service identity for production rather than a person's broad token. |
-| `openaiKey` | OpenAI API project credential; separate from ChatGPT subscriptions. |
-| `openaiModel` | Responses API model available to the project. |
-| `googleClient`, `googleSecret`, `googleRefresh` | Central Google OAuth application and encrypted refresh token for Docs, Slides, Sheets, Drive and YouTube. |
-| `publicOrigin` | Reserved application origin setting; the current build derives its callback and registration origin from the deployment. |
+| `zoomHub` | Approved hub where Studio creates Zoom Events. |
+| `githubToken` | Repository-scoped credential with contents read/write for `impatientpaul/impatient-webinars`. Required for publishing. |
+| `openaiKey`, `openaiModel` | Optional copy and question suggestions. Manual copy and questions work without this connection. API usage is separate from ChatGPT subscriptions. |
+| `googleClient`, `googleSecret`, `googleRefresh` | Optional Google Doc import and Google Sheets tracking links. Without it, paste copy and download tracking links as CSV. |
 
-Google requires one-time consent by the account that owns the files and YouTube channel. Configure the OAuth redirect as `https://<studio-host>/api/google/callback`. The scopes are in `src/google.mjs`. Configure the consent screen and approved test/organisation users appropriately before sharing. The current upload is private; the owner makes it public after review.
+For Google, configure the redirect as `https://<studio-host>/api/google/callback`. This release requests Docs read access, Sheets access and Drive file access; the exact scopes are in `src/google.mjs`.
 
-Zoom must have the following granular admin scopes (and the account must have a compatible Zoom Events licence and hub access):
+Zoom needs a compatible Zoom Events licence and access to the selected hub. The core workflow uses these granular scopes:
 
 ```text
 zoom_events:read:list_hubs:admin
@@ -85,49 +74,36 @@ zoom_events:write:ticket:admin
 zoom_events:read:list_tickets:admin
 zoom_events:read:ticket:admin
 zoom_events:read:list_sessions:admin
-zoom_events:read:list_session_polls:admin
-zoom_events:update:session_poll:admin
-zoom_events:read:event_attendance:admin
-zoom_events:read:event_registration:admin
-report:read:list_webinar_polls:admin
 ```
 
-`registraion_question` is the spelling in Zoom's documented scope. Events are `SIMPLE_EVENT` with `meeting_type: WEBINAR`. The app configures event-level questions, uses the existing default free ticket, publishes the event, then creates tickets through the Zoom Events API. It does not write registrants through the ordinary Zoom Webinars API.
+`registraion_question` is Zoom's documented spelling. Confirm the available scopes in the account during setup. Studio creates `SIMPLE_EVENT` events with `meeting_type: WEBINAR`, configures questions, checks the free ticket, publishes the event and creates tickets through Zoom Events. It doesn't register people through the ordinary Zoom Webinars API.
 
-## Storage and security
+## Storage and safeguards
 
-- `DB`: D1 stores drafts, jobs, users, sessions, settings, registrations and audit records.
-- `FILES`: private R2 bucket stores uploads and rendered videos. No browser has bucket credentials.
-- `JOBS`: Cloudflare Workflow runs long AI/publishing/report jobs after the tab closes. Mutating jobs are not automatically retried.
-- `MEDIA`: isolated container runs FFmpeg with generated argument arrays, not user-supplied shell commands.
-- Session cookies are Secure, HttpOnly, SameSite Strict. Editor writes check origin and CSRF. Public registration checks approved origins and rate limits.
-- Registration is allowed only for an event already stored in this database with registration open. Browser-supplied event IDs, ticket types and question definitions are ignored.
-- The two answers are required and checked against the saved choices. Consent records the exact wording and timestamp. It is a custom Zoom question; this does not set Zoom's separate native marketing-consent report field.
-- Full partner/source/UTM values are retained in Studio. Zoom's source field receives a sanitised 16-character label. Partner collisions after truncation can occur in Zoom's source view; use the full Studio tracking data when distinguishing them.
-- Each event/email has one durable registration claim. Confirmed repeats don't send another notification. Unknown outcomes are reconciled against Zoom before any further submission.
-- Logs contain request IDs, route/status and error codes, not names, email addresses, passwords or registration payloads. Audit records are in D1; infrastructure logs are in Workers Observability.
-- The local preview replaces the auth adapter only in an ignored development bundle. It has a synthetic account and must never be deployed. Production is built from `src/worker.mjs` with the real auth adapter.
+D1 stores users, sessions, drafts, settings, jobs, registration records and image data. Images must be PNG, JPEG or WebP and no larger than 15 MB; their bytes are checked before use. Images use the same finite database allowance as other records. Workflows perform the core background jobs.
 
-## Templates
+Session cookies are Secure, HttpOnly and SameSite Strict. Editor writes check origin and CSRF. Registration accepts only a stored event whose registration is open; client-supplied event IDs and ticket definitions aren't trusted. The two answers are validated against their saved choices. Consent stores the wording and timestamp and is sent as a Zoom custom question, not Zoom's separate native marketing-consent field.
 
-`templates/panel` is the exact recovered brand-plan source; `templates/fireside` is the original two-guest registration design; `templates/debate` is the exported webinar95 design. Source CSS is preserved. The build makes font URLs relative, and the renderer fills content slots without combining stylesheets. The common registration transport and accessible form controls are regenerated from the saved definition.
+A durable event/email claim prevents repeated confirmed submissions from sending another notification. Unknown outcomes are checked against Zoom before another submission. Event creation also claims the request before contacting Zoom; a lost response blocks creation of a second event until the first is reconciled.
 
-Uploaded images are copied into a live draft so it owns its files independently of the practice page. Publishing validates actual image bytes and bundles every selected image, font and script into the static folder. It refuses to overwrite a folder owned by another publishing process.
+Full partner, source and UTM values are retained in Studio. Zoom receives a sanitised 16-character source label, so long labels can collide there; Studio retains the full values. Tracking links can be downloaded as CSV, or created in Google Sheets when connected.
 
-The panel supports 2–4 guests plus the host; its grid count adapts while preserving card styling. Fireside and debate use two featured people. The main image slot belongs to the panel; debate has an optional divider image. Speaker crops are editable. The original Playfair font licence remains with the templates.
+Application error logs contain request IDs, routes, status and error codes, not registration payloads or secrets. Audit records are in D1; infrastructure logs are in Workers Observability.
 
-## Acceptance checks before team release
+## Templates and publishing
 
-- Deploy the private Studio, create an admin, sign out/in, create an editor and verify that the editor cannot retrieve connection values or change team access.
-- Create a practice event in the approved Zoom hub. Check its title, future date, timezone, duration, free ticket, two questions and exact consent wording.
-- Register through the actual practice page. Verify the Zoom ticket, both answers and consent. Confirm receipt of exactly one joining email. Repeat the submission and simulate a lost response; verify no additional ticket or notification.
-- Create a live copy, confirm it has a new Zoom ID, test it and publish a new folder. Verify the domain page, every image/font, registration and partner attribution. Do not consume a production number merely to test deployment.
-- Check laptop/mobile and light/dark OS settings. Confirm the form heading/date stay aligned and every selected image loads.
-- Generate preparation materials from a real historical brief and prep transcript; compare the agenda, slides, guide and polls with human-produced versions. Confirm timings and unresolved issues.
-- Save polls into the new practice session and read them back from Zoom. Live launching is performed by the producer.
-- Render a short disposable video, then a realistic webinar. Check trim boundaries, cuts, intro/outro, sound and synchronisation. Test interrupted uploads and a closed browser tab. Verify the private YouTube upload.
-- Compare report totals, consent, attendance, poll results and partner segmentation against a completed webinar's verified exports. Review the client draft; do not automatically send it.
+The panel template is the recovered brand-plan source; fireside uses the original two-guest design; debate uses the exported webinar95 design. Original styles are preserved, with content slots and the common registration transport filled from the saved definition. Fonts and images are bundled into the published static folder.
 
-## Remaining product limits
+The panel supports two to four guests plus a host. Fireside and debate feature two people. Speaker crops can be adjusted. The panel has a main-image slot; debate has an optional divider image. The original font licence remains with the templates.
 
-Until these are addressed and tested, this is an internal build, not a completed team release: importing an existing event is not implemented; Zoom panelist invitations and all on-the-day session settings need an explicit account-appropriate configuration path; live pages are locked rather than supporting versioned edits; report response fields must be verified against the real account; advanced segmentation and archive/recording-page updates are not implemented. Google slide styling uses a clean base layout and still needs the team's approved deck master. Large-file transcription and resumable YouTube processing need real media tests. The UI does not imply that any of these checks have passed.
+Publishing requires a verified Zoom registration and confirmation of the joining email. Studio reserves a number only at publication and refuses to overwrite a folder belonging to another process. Existing pages stay untouched.
+
+## Checks still required before team release
+
+- Create the real administrator and an editor; verify the editor can't read connection values or change team access.
+- Create a practice Zoom event. Check title, date, timezone, free ticket, both questions and exact consent wording.
+- Register through its page. Check the Zoom record, answers and consent; confirm one joining email. Repeat and test a lost response without creating a duplicate.
+- Verify publishing using a disposable non-numbered destination before releasing a real numbered page. Check all assets, the company-domain registration flow and partner attribution.
+- Review laptop/mobile and light/dark OS settings with real event content.
+
+Known limits: importing an existing Zoom event isn't implemented; Zoom panelist invitations and account-specific production settings need further configuration; published pages are locked rather than supporting versioned edits. These remain visible release limitations, not completed capabilities.

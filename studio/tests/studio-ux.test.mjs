@@ -5,6 +5,7 @@ import {parseHTML} from 'linkedom';
 import {database} from './helpers.mjs';
 import {createDraft} from '../src/create-draft.mjs';
 import {clientSession,updateProfile} from '../src/studio-account.mjs';
+import {production,saveProduction,productionInput} from '../src/production.mjs';
 import {TEMPLATES,validateData} from '../src/domain.mjs';
 import {signInSession,progressFor} from '../public/studio-state.js';
 
@@ -59,6 +60,7 @@ test('homepage first sign-in opens the template chooser and creates a sample tes
     else if(path==='/api/webinars'&&init.method==='POST'){created=await createDraft(env,JSON.parse(init.body),actor.email);result=created;}
     else if(path==='/api/webinars')result=[];
     else if(path==='/api/webinars/'+created?.id){if(init.method==='PATCH')created.data=validateData(JSON.parse(init.body).data);result={...created,artifacts:[],jobs:[],files:[]};}
+    else if(path==='/api/webinars/'+created?.id+'/production'){result=init.method==='PATCH'?await saveProduction(env,created.id,productionInput(JSON.parse(init.body).data),JSON.parse(init.body).revision):await production(env,created.id);}
     else if(path==='/api/settings')result={managed:[],configured:{},zoomHub:'',openaiModel:''};
     else if(path==='/api/profile')result={user:await updateProfile(env,actor,JSON.parse(init.body))};
     else throw new Error('Unexpected request '+path);
@@ -69,15 +71,18 @@ test('homepage first sign-in opens the template chooser and creates a sample tes
     await import('../public/studio.js?first-sign-in-test');
     document.querySelector('[name=email]').value=actor.email;document.querySelector('[name=password]').value='synthetic password';
     const login=document.querySelector('#login-form');await login.onsubmit({preventDefault(){},target:login});
-    assert.equal(document.querySelector('h1').textContent,'Create and manage webinars');assert.ok(document.querySelector('#saved-title'));assert.ok(!document.querySelector('#app').textContent.includes('Your next conversation'));
+    assert.equal(document.querySelector('h1').textContent,'Your webinars');assert.ok(document.querySelector('#saved-title'));assert.ok(!document.querySelector('#app').textContent.includes('Your next conversation'));
     document.querySelector('[data-action=start][data-mode=practice]').click();await new Promise(r=>setImmediate(r));
     assert.equal(document.querySelectorAll('.template-option').length,3);assert.ok(document.querySelector('dialog[open]'));
     const form=document.querySelector('#new-webinar-form');await form.onsubmit({preventDefault(){},target:form});await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
     assert.equal(created.mode,'practice');assert.equal(created.number,null);assert.equal(document.querySelector('#step-body h2').textContent,'Webinar details');assert.equal(document.querySelectorAll('.steps button').length,4);
     assert.ok(!document.querySelector('#notice').textContent.includes('undefined'));assert.equal(document.querySelector('dialog'),null);
-    document.querySelector('[data-step=design]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.templates .template').length,3);
+    document.querySelector('[data-step=design]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.templates .template').length,3);assert.ok(!document.querySelector('.template-change').hasAttribute('open'));assert.equal(document.querySelector('#step-body h2').textContent,'Speakers and images');
     document.querySelector('[data-step=registration]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelector('#step-body h2').textContent,'Registration form');
     document.querySelector('[data-step=publish]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.check-step').length,5);assert.ok(document.querySelector('[data-action=activate]').disabled);assert.ok(document.querySelector('[data-action=publish-practice]').disabled);
+    document.querySelector('[data-stage=prepare]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.steps button').length,3);assert.equal(document.querySelector('#step-body h2').textContent,'Draft the agenda');
+    const notes=document.querySelector('[data-production=prepNotes]');notes.value='Ask about patient access.';notes.dispatchEvent(new window.Event('input'));document.querySelector('[data-step=prep-final]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal((await production(env,created.id)).data.prepNotes,'Ask about patient access.');assert.equal(document.querySelector('#step-body h2').textContent,'Final session pack');
+    document.querySelector('[data-stage=after]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelector('#step-body h2').textContent,'Report and follow-up');assert.equal((await production(env,created.id)).revision,1,'Navigation without edits must not invalidate a running draft job');assert.ok(!document.querySelector('#app').textContent.includes('Video editing'));
     location.hash='settings';await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
     const profile=document.querySelector('#profile-form');profile.querySelector('[name=name]').value='Updated name';await profile.onsubmit({preventDefault(){},target:profile});assert.equal(document.querySelector('.account-name').textContent,'Updated name');
   }finally{for(const [key,value]of Object.entries(original))value===undefined?delete globalThis[key]:globalThis[key]=value;env.DB.sqlite.close();}

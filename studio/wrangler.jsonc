@@ -3,6 +3,7 @@
   "main": ".local/worker.mjs",
   "compatibility_date": "2026-12-17",
   "compatibility_flags": ["nodejs_compat"],
+  "ai": {"binding":"AI"},
   "assets": {"directory":"dist","binding":"ASSETS","run_worker_first":true},
   "d1_databases": [{"binding":"DB","database_name":"impatient-webinar-studio","database_id":"8590ed49-84b0-4b86-b2b3-3e03d305e554","migrations_dir":"migrations"}],
   "workflows": [{"name":"impatient-webinar-studio-jobs","binding":"JOBS","class_name":"StudioWorkflow"}],

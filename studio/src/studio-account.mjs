@@ -5,8 +5,8 @@ import {TEMPLATES} from './domain.mjs';
 export async function clientSession(env,user){
   const s=user?await settings(env):{};
   return {user,setup:!(await env.DB.prepare('SELECT email FROM users LIMIT 1').first()),templates:TEMPLATES,
-    features:{copySuggestions:!!s.openaiKey,documentImport:!!(s.googleClient&&s.googleSecret&&s.googleRefresh),
-      trackingSheets:!!s.googleRefresh,zoom:!!(s.zoomAccount&&s.zoomClient&&s.zoomSecret&&s.zoomHub),publishing:!!s.githubToken}};
+    features:{copySuggestions:!!user&&!!(s.openaiKey||env.AI),documentImport:!!(s.googleClient&&s.googleSecret&&s.googleRefresh),
+      trackingSheets:!!s.googleRefresh,googleExport:!!(s.googleClient&&s.googleSecret&&s.googleRefresh),zoom:!!(s.zoomAccount&&s.zoomClient&&s.zoomSecret&&s.zoomHub),publishing:!!s.githubToken}};
 }
 
 export async function updateProfile(env,user,input){

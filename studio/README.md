@@ -1,6 +1,6 @@
 # Impatient Webinar Studio
 
-An internal app for creating a branded landing page, configuring its Zoom event, testing registration and publishing it to the existing webinar sequence. Colleagues use one Studio login; an administrator connects the services once.
+An internal app for creating and publishing webinar landing pages, configuring Zoom, preparing session materials and producing post-event reports. Colleagues use one Studio login; an administrator connects the services once.
 
 ## Current release
 
@@ -8,23 +8,28 @@ Deployed at https://impatient-webinar-studio.paulsimms.workers.dev/ on Cloudflar
 
 The live checks passed for administrator setup and sign-in, all three practice-page previews, image upload and readback, copying a practice page to a separate live draft, and sign-out. The earlier disposable interface-test accounts and drafts were removed afterwards.
 
-The separate Studio Zoom app is now active and centrally connected. On 17 December 2026, Studio created one labelled practice event for 10 February 2027 at 15:00 London, configured both registration questions and consent, opened registration, and registered the acceptance tester. Readback verified the ticket, both answers, consent and tracking source. A repeated submission returned `already_registered` without a second ticket. One matching Zoom confirmation email was found in the tester's inbox. The practice event and its temporary acceptance account remain for review. No webinar number was allocated and existing webinars were unchanged.
+The separate Studio Zoom app is now active and centrally connected. On 17 December 2026, Studio created one labelled practice event for 10 February 2027 at 15:00 London, configured both registration questions and consent, opened registration, and registered the acceptance tester. Readback verified the ticket, both answers, consent and tracking source. A repeated submission returned `already_registered` without a second ticket. One matching Zoom confirmation email was found in the tester's inbox. The practice event remains for review. The owner uses their permanent work-email account. No webinar number was allocated and existing webinars were unchanged.
 
 **Real Zoom registration and deployed practice publishing have passed.** The normal signed-in publishing action created a dedicated practice branch and a pinned static page. Readback matched every served file to its GitHub blob, including the images, styles, JavaScript and font. Checks also confirmed two questions, required consent, the full country list, private practice access, tracking-query preservation and no provider branding. Repeating the existing registration confirmed success without another ticket, and Zoom readback verified the answers, consent and tracking again. The repository's `main` branch remained unchanged and there were no number reservations.
 
-The repository-scoped GitHub publishing credential is stored as an encrypted Worker secret, with Contents read/write for `impatientpaul/impatient-webinars` and an expiry of 17 March 2027. The owner has set a permanent password. Google document import and AI suggestions aren't connected; enter copy and questions directly for this first trial. The existing Impatient Webinar Registration app is unchanged. Studio remains an internal acceptance build, not ready for team release.
+The repository-scoped GitHub publishing credential is stored as an encrypted Worker secret, with Contents read/write for `impatientpaul/impatient-webinars` and an expiry of 17 March 2027. The owner has set a permanent password. Google import/export still needs its central OAuth connection. Drafting uses the configured OpenAI key when present, or the Workers AI binding on Cloudflare's Free plan. The free allowance has a daily limit; the app reports an unavailable service without changing saved work when that limit is reached. The existing Impatient Webinar Registration app is unchanged. Studio remains an internal acceptance build, not ready for team release.
 
-Video, preparation materials, polls and reports are outside this release. Their earlier implementation files remain in the repository, but their app routes are disabled and they aren't offered in the interface. Continue using the existing video service.
+The preparation, live poll and reporting stages are now implemented under `/api/webinars/:id/production`. Video editing, transcription and YouTube uploading remain excluded. Existing video-service arrangements are unchanged. The old preparation/report route names remain disabled; use the new production routes.
 
 The Studio interface uses a separate black workspace with plain-language setup steps. Saved webinars show their type, date, status and continuation action. Template choices are loaded again after sign-in, fixing the first-login chooser failure. Every user can edit their display name in Settings; service credentials sit inside an administrator-only disclosure.
 
 ## Daily workflow
 
-1. Choose “Create a test webinar” to learn the process, or “Create a real webinar” for an upcoming event. Start with example content or enter your own.
-2. Work through Webinar details, Design & speakers, Registration form, and Test & publish. Each step saves your changes before moving on.
+1. Choose “Create a test webinar” to learn the process, or “Create a real webinar” for an upcoming event. Choose the template once. Test webinars get example content automatically; real webinars start blank.
+2. Work through Webinar details, Speakers & images, Registration form, and Test & publish. Each step saves your changes before moving on.
 3. Review the two registration questions and consent wording. Studio creates a separate Zoom event.
 4. Test registration, check the saved answers and confirm that exactly one joining email arrived.
 5. Publish the test page, or publish the real page after its registration check. Studio assigns a webinar number only to a real page. To reuse a test draft, choose “Create a real copy”.
+
+6. Open **Prepare the session** for the draft agenda, final pack after the prep call, and live polls. Notes can be pasted or uploaded as text/transcript files. Review polls before uploading; Studio reads them back and preserves unrelated Zoom polls.
+7. Open **After the webinar** to load Zoom results or CSV exports, add discussion notes and create a report and email drafts. Test webinars also offer clearly labelled fictional data. Email drafts are never sent. Audience exports distinguish confirmed consent from missing or conflicting answers.
+
+Preparation outputs are saved separately from the locked event definition. Guides and slides have print/PDF views. Google export is offered only after the central connection is configured; repeated exports of an unchanged pack reuse the same files, and changed packs create a new version so manual edits to older files survive.
 
 Practice pages use `/practice/<uuid>/` and never allocate a webinar number. The “Test publishing” step writes the exact static page bundle to its own `studio-practice-<uuid>` branch, reads back its file manifest, and serves the pinned files through the signed-in practice URL. It never updates `main`. This step passed its deployed acceptance run on 17 December 2026. Practice copy and images are saved in the GitHub repository, so use past or approved public material when testing. A live copy starts without a Zoom ID, ticket ID or carried-over test result. It owns a separate copy of its images.
 
@@ -109,6 +114,17 @@ The panel template is the recovered brand-plan source; fireside uses the origina
 The panel supports two to four guests plus a host. Fireside and debate feature two people. Speaker crops can be adjusted. The panel has a main-image slot; debate has an optional divider image. The original font licence remains with the templates.
 
 Publishing requires a verified Zoom registration and confirmation of the joining email. Studio reserves a number only at publication and refuses to overwrite a folder belonging to another process. Existing pages stay untouched.
+
+## Production stages and checks
+
+A deployed Cloudflare Workflow trial on 17 December 2026 generated the draft and final 60-minute session packs, three live poll drafts, and a sample report with five unique registrants, three attendees and two no-shows. It saved the resulting client, attendee and no-show email drafts. This trial used only an isolated, unnumbered practice draft: no Zoom event, registration, email or user account was created.
+
+
+Migration `0005_production.sql` adds versioned production state. Notes are validated separately from generated outputs; the client cannot replace report statistics or encrypted source data. Imported audience data is encrypted with `SETTINGS_KEY`. AI report requests receive aggregate results, not attendee names, email addresses or individual consent records. All report totals, missing-data labels and audience CSVs are calculated in code. Discussion notes remain organiser-supplied evidence.
+
+Live poll publishing needs `zoom_events:read:list_session_polls:admin` and `zoom_events:update:session_poll:admin`. Zoom report imports need `zoom_events:read:event_registration:admin` and `zoom_events:read:event_attendance:admin`. These additional scopes still need live read/write acceptance checks on a disposable event. Live poll response imports are not complete; reports explicitly omit unavailable poll findings.
+
+58 automated checks currently cover the core flow, template selection, saved notes across stages, exact agenda duration, HTML escaping, incomplete drafts, optimistic locking, poll reconciliation without duplicate writes, consent/attendance uncertainty, CSV formula escaping and aggregate-only AI report inputs.
 
 ## Checks still required before team release
 

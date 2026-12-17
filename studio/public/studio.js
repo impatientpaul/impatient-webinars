@@ -1,20 +1,23 @@
-import {steps,readSession,signInSession,progressFor,jobLabel,dateLabel} from './studio-state.js';
+import {steps,stages,stageFor,stageSteps,readSession,signInSession,progressFor,jobLabel,dateLabel} from './studio-state.js';
+
+import {preparationView,pollsView,reportView} from './production-ui.js';
 
 const $=s=>document.querySelector(s),app=$('#app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const plain=s=>String(s||'').replace(/\*/g,'').replace(/\n/g,' ');
-let session,w,step='brief',pollTimer,busy=false,filter='all';
+let session,w,step='brief',pollTimer,busy=false,filter='all',production={data:{},revision:0},productionSaved={},dirty=false;
 const button=(label,action,style='secondary',args='')=>`<button type="button" class="${style}" data-action="${action}" ${args}>${label}</button>`;
 const field=(label,key,value='',type='text',help='')=>`<label class="field">${label}<input type="${type}" data-field="${key}" value="${esc(value)}">${help?`<span class="help">${help}</span>`:''}</label>`;
 const area=(label,key,value='',rows=5)=>`<label class="field">${label}<textarea data-field="${key}" rows="${rows}">${esc(value)}</textarea></label>`;
 const input=(label,name,type='text')=>`<label class="field">${label}<input name="${name}" type="${type}" required></label>`;
 const artifacts=kind=>(w.artifacts||[]).filter(a=>a.kind===kind);
+function lastStep(id,fallback){try{const value=localStorage.getItem('studio-step:'+id);return steps.some(([key])=>key===value)?value:fallback;}catch{return fallback;}}
 const templateName=id=>session.templates.find(t=>t.id===id)?.name||'Template not selected';
 const arrow='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
 
 async function api(path,method='GET',data){
   const r=await fetch(path,{method,headers:{...(data instanceof Blob?{}:{'content-type':'application/json'}),...(session?.csrf?{'x-csrf-token':session.csrf}:{})},body:data instanceof Blob?data:data?JSON.stringify(data):undefined});
-  const j=await r.json();if(!r.ok)throw new Error(j.error||'This step could not be completed. Please try again.');return j;
+  const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error||'This step could not be completed. Please try again.'),{status:r.status});return j;
 }
 function notice(message,error=false){
   const modal=$('dialog.modal[open]');if(error&&modal){modal.querySelector('.modal-notice')?.remove();modal.querySelector('.modal-actions').insertAdjacentHTML('beforebegin',`<p class="notice-block modal-notice" role="alert">${esc(message)}</p>`);return;}
@@ -32,7 +35,7 @@ function header(){
   $('#account').innerHTML=session?.user?`<a href="#" class="nav-link">Webinars</a><a href="#settings" class="nav-link">Settings</a><span class="account-name">${esc(session.user.name)}</span>${button('Sign out','logout','quiet')}`:'';
 }
 function loginView(setup=false){
-  app.innerHTML=`<section class="login"><h1>${setup?'Set up Webinar Studio':'Sign in to Webinar Studio'}</h1><p class="intro">Create webinar pages, set up Zoom and check that registration works.</p><form id="login-form">${setup?input('Setup code','token','password')+input('Your name','name'):''}${input('Email address','email','email')}${input('Password','password','password')}<button class="cyan" type="submit">${setup?'Create administrator account':'Sign in'}</button></form></section>`;
+  app.innerHTML=`<section class="login"><h1>${setup?'Set up Webinar Studio':'Sign in to Webinar Studio'}</h1><p class="intro">Create webinar pages, prepare the session and report on the results.</p><form id="login-form">${setup?input('Setup code','token','password')+input('Your name','name'):''}${input('Email address','email','email')}${input('Password','password','password')}<button class="cyan" type="submit">${setup?'Create administrator account':'Sign in'}</button></form></section>`;
   $('#login-form [name=email]').autocomplete='username';$('#login-form [name=password]').autocomplete=setup?'new-password':'current-password';
   $('#login-form').onsubmit=e=>{e.preventDefault();return action(async()=>{
     const data=Object.fromEntries(new FormData(e.target));
@@ -52,20 +55,20 @@ async function accountSetupView(token){
 }
 async function home(){
   clearTimeout(pollTimer);w=null;const list=await api('/api/webinars');
-  app.innerHTML=`<section class="dashboard-intro"><h1>Create and manage webinars</h1><p class="intro">Build the landing page, set up Zoom, test registration and publish. You can do it all here.</p></section>
-  <div class="start-options"><article class="start-card"><div><h2>Create a test webinar</h2><p>Learn the process with example content or your own copy. Test the page and registration without using a numbered webinar address.</p></div>${button('Create a test webinar '+arrow,'start','cyan','data-mode="practice"')}</article>
-  <article class="start-card"><div><h2>Create a real webinar</h2><p>Build a page for an upcoming event. You’ll review the page and test registration before publishing it on impatient.health.</p></div>${button('Create a real webinar '+arrow,'start','secondary','data-mode="live"')}</article></div>
-  <section class="saved-section" aria-labelledby="saved-title"><div class="list-heading"><div><h2 id="saved-title">Saved webinars</h2><p>Open a webinar to continue editing or check its progress.</p></div><div class="filters" role="group" aria-label="Filter webinars">${[['all','All'],['live','Real webinars'],['practice','Test webinars']].map(([key,label])=>button(label,'filter',filter===key?'selected':'quiet',`data-filter="${key}" aria-pressed="${filter===key}"`)).join('')}</div></div>
-  <div class="webinar-list">${list.filter(x=>filter==='all'||x.mode===filter).length?`<div class="list-columns" aria-hidden="true"><span>Webinar</span><span>Date</span><span>Status</span><span></span></div>`+list.filter(x=>filter==='all'||x.mode===filter).map(x=>{const p=progressFor(x);return `<article class="webinar-row"><div><div class="row-title"><span class="badge ${x.mode}">${x.mode==='practice'?'Test':'Real webinar'}</span>${x.number?`<span class="small">webinar${x.number}</span>`:''}</div><h3>${esc(plain(x.title)||'Untitled webinar')}</h3><p class="small muted">${esc(templateName(x.template))}</p></div><div class="webinar-date"><span class="mobile-label">Date</span>${esc(dateLabel(x.start,x.timezone))}</div><div><span class="mobile-label">Status</span><span class="status ${p.tone}">${esc(p.label)}</span></div>${button(x.status==='published'?'View':'Continue','open','secondary',`data-id="${esc(x.id)}" data-step="${p.step}" aria-label="${x.status==='published'?'View':'Continue'} ${esc(plain(x.title)||'untitled webinar')}"`)}</article>`;}).join(''):`<div class="empty"><h3>${list.length?'No webinars in this view':'No saved webinars yet'}</h3><p>${list.length?'Choose another filter, or create a webinar above.':'Choose a test webinar or a real webinar above to get started.'}</p></div>`}</div></section>`;
+  app.innerHTML=`<section class="dashboard-intro"><h1>Your webinars</h1><p class="intro">Create the page, prepare the session and report on the results.</p></section>
+  <div class="start-options"><article class="start-card"><div><h2>Create a test webinar</h2><p>Try the full process with example content. It won’t use a webinar number.</p></div>${button('Create a test webinar '+arrow,'start','cyan','data-mode="practice"')}</article>
+  <article class="start-card"><div><h2>Create a real webinar</h2><p>Create an upcoming event and publish its page on impatient.health.</p></div>${button('Create a real webinar '+arrow,'start','secondary','data-mode="live"')}</article></div>
+  <section class="saved-section" aria-labelledby="saved-title"><div class="list-heading"><div><h2 id="saved-title">Saved webinars</h2><p>Continue where you left off.</p></div><div class="filters" role="group" aria-label="Filter webinars">${[['all','All'],['live','Real webinars'],['practice','Test webinars']].map(([key,label])=>button(label,'filter',filter===key?'selected':'quiet',`data-filter="${key}" aria-pressed="${filter===key}"`)).join('')}</div></div>
+  <div class="webinar-list">${list.filter(x=>filter==='all'||x.mode===filter).length?`<div class="list-columns" aria-hidden="true"><span>Webinar</span><span>Date</span><span>Status</span><span></span></div>`+list.filter(x=>filter==='all'||x.mode===filter).map(x=>{const p=progressFor(x);return `<article class="webinar-row"><div><div class="row-title"><span class="badge ${x.mode}">${x.mode==='practice'?'Test':'Real webinar'}</span>${x.number?`<span class="small">webinar${x.number}</span>`:''}</div><h3>${esc(plain(x.title)||'Untitled webinar')}</h3><p class="small muted">${esc(templateName(x.template))}</p></div><div class="webinar-date"><span class="mobile-label">Date</span>${esc(dateLabel(x.start,x.timezone))}</div><div><span class="mobile-label">Status</span><span class="status ${p.tone}">${esc(p.label)}</span></div>${button(x.status==='published'?'View':'Continue','open','secondary',`data-id="${esc(x.id)}" data-step="${lastStep(x.id,p.step)}" aria-label="${x.status==='published'?'View':'Continue'} ${esc(plain(x.title)||'untitled webinar')}"`)}</article>`;}).join(''):`<div class="empty"><h3>${list.length?'No webinars in this view':'No saved webinars yet'}</h3><p>${list.length?'Choose another filter, or create a webinar above.':'Choose a test webinar or a real webinar above to get started.'}</p></div>`}</div></section>`;
 }
 function templateDiagram(id){return `<div class="template-diagram ${id}" aria-hidden="true"><div class="diagram-title"></div><div class="diagram-subtitle"></div><div class="diagram-body"><span></span><span></span><span></span></div></div>`;}
 async function startDialog(mode){
   if(!session.templates.length)await refreshSession();
   if(!session.templates.length)throw new Error('The templates couldn’t be loaded. Please reload Studio.');
-  app.insertAdjacentHTML('beforeend',`<dialog class="modal" aria-labelledby="new-webinar-title"><div class="modal-heading"><h2 id="new-webinar-title">${mode==='practice'?'Create a test webinar':'Create a real webinar'}</h2>${button('×','close-modal','quiet','aria-label="Close"')}</div><p>Choose the template that fits your event.</p><form id="new-webinar-form"><input type="hidden" name="mode" value="${mode}"><div class="template-options">${session.templates.map((t,i)=>`<label class="template-option">${templateDiagram(t.id)}<span class="choice-heading"><input type="radio" name="template" value="${t.id}" ${i===0?'checked':''}><strong>${esc(t.name)}</strong></span><span class="help">${esc(t.description)}</span><a href="/examples/${t.id}/" target="_blank" rel="noopener">View example</a></label>`).join('')}</div><label class="check-row"><input type="checkbox" name="sample" ${mode==='practice'?'checked':''}><span><strong>Start with example text and photos</strong><span class="help">You can replace them with your own. The example’s original event stays unchanged.</span></span></label><p class="help">${mode==='practice'?'The test page will only be available to people signed in to Studio. A test registration sends a real Zoom email to you.':'Creating a draft doesn’t publish a page or send invitations. You’ll choose when to set up Zoom and publish.'}</p><div class="modal-actions">${button('Cancel','close-modal','quiet')}<button type="submit" class="cyan">Create draft</button></div></form></dialog>`);
+  app.insertAdjacentHTML('beforeend',`<dialog class="modal" aria-labelledby="new-webinar-title"><div class="modal-heading"><h2 id="new-webinar-title">${mode==='practice'?'Create a test webinar':'Create a real webinar'}</h2>${button('×','close-modal','quiet','aria-label="Close"')}</div><p>Choose the template that fits your event.</p><form id="new-webinar-form"><input type="hidden" name="mode" value="${mode}"><div class="template-options">${session.templates.map((t,i)=>`<label class="template-option">${templateDiagram(t.id)}<span class="choice-heading"><input type="radio" name="template" value="${t.id}" ${i===0?'checked':''}><strong>${esc(t.name)}</strong></span><span class="help">${esc(t.description)}</span><a href="/examples/${t.id}/" target="_blank" rel="noopener">View example</a></label>`).join('')}</div><p class="help">${mode==='practice'?'We’ll add example copy, speakers and a future date. You can change any of them. The original event stays unchanged.':'You’ll add your copy, date and speakers next. Nothing is published or sent yet.'}</p><div class="modal-actions">${button('Cancel','close-modal','quiet')}<button type="submit" class="cyan">Continue</button></div></form></dialog>`);
   $('dialog.modal').showModal();
   $('#new-webinar-form').onsubmit=e=>{e.preventDefault();return action(async()=>{
-    const data=Object.fromEntries(new FormData(e.target));const created=await api('/api/webinars','POST',{mode:data.mode,template:data.template,...(data.sample?{fromExample:data.template}:{})});
+    const data=Object.fromEntries(new FormData(e.target));const created=await api('/api/webinars','POST',{mode:data.mode,template:data.template,...(data.mode==='practice'?{fromExample:data.template}:{})});
     $('dialog.modal').close();$('dialog.modal').remove();location.hash='webinar/'+created.id+'/brief';
   },e.submitter);};
 }
@@ -83,7 +86,7 @@ function briefView(d){
   ${artifacts('import').map(a=>`<div class="artifact"><h3>Imported copy for review</h3><p><strong>${esc(a.data.title)}</strong></p><div class="output">${esc(a.data.copy)}</div>${button('Use this copy','apply-import','cyan',`data-id="${a.id}"`)}${(a.data.issues||[]).map(x=>`<p>${esc(x)}</p>`).join('')}</div>`).join('')}`;
 }
 function designView(d){
-  return `<h2>Design and speakers</h2><p class="intro">Choose the layout, add your images and check how the page looks.</p>${locked()}<fieldset ${w.zoom_event_id?'disabled':''}><div class="templates">${session.templates.map(t=>`<article class="template ${d.template===t.id?'chosen':''}">${templateDiagram(t.id)}<h3>${esc(t.name)}</h3><p>${esc(t.description)}</p><div class="actions">${button(d.template===t.id?'Selected':'Use this template','template',d.template===t.id?'cyan':'secondary',`data-template="${t.id}" ${d.template===t.id?'disabled':''}`)}<a target="_blank" rel="noopener" href="/examples/${t.id}/">View example</a></div></article>`).join('')}</div>
+  return `<h2>Speakers and images</h2><p class="intro">Add the people and images, then check the page preview.</p>${locked()}<fieldset ${w.zoom_event_id?'disabled':''}><div class="current-template"><strong>${esc(templateName(d.template))} template</strong><a target="_blank" rel="noopener" href="/examples/${d.template}/">View example</a></div><details class="template-change"><summary>Change template</summary><div class="templates">${session.templates.map(t=>`<article class="template ${d.template===t.id?'chosen':''}">${templateDiagram(t.id)}<h3>${esc(t.name)}</h3><p>${esc(t.description)}</p><div class="actions">${button(d.template===t.id?'Selected':'Use this template','template',d.template===t.id?'cyan':'secondary',`data-template="${t.id}" ${d.template===t.id?'disabled':''}`)}<a target="_blank" rel="noopener" href="/examples/${t.id}/">View example</a></div></article>`).join('')}</div></details>
   ${d.template==='panel'?`<div class="form-section"><h3>Main image</h3>${imageEditor('Main image','hero',d.hero,'heroPosition',d.heroPosition,true)}${field('Image description','heroAlt',d.heroAlt,'text','A short description for people using a screen reader.')}</div>`:''}
   ${d.template==='debate'?`<div class="form-section"><h3>Debate motion</h3>${area('The motion','motion',d.motion,3)}${imageEditor('Optional divider image','divider',d.divider,'dividerPosition',d.dividerPosition,true)}</div>`:''}
   <div class="form-section"><h3>Speakers</h3>${d.speakers.map((s,i)=>`<section class="speaker"><h4>Speaker ${i+1}</h4><div class="speaker-fields"><div>${imageEditor('Speaker photo',`speakers.${i}.image`,s.image,`speakers.${i}.imagePosition`,s.imagePosition)}</div><div><div class="rows">${field('Name',`speakers.${i}.name`,s.name)}${field('Job title',`speakers.${i}.title`,s.title)}${field('Company',`speakers.${i}.company`,s.company)}${d.template==='debate'?field('Position',`speakers.${i}.position`,s.position||(i?'Against':'For')):''}</div>${d.template==='debate'?area('Their argument',`speakers.${i}.argument`,s.argument,4):area('Speaker notes (optional)',`speakers.${i}.bio`,s.bio,3)}</div></div></section>`).join('')}${d.template==='panel'?button('Add another speaker','add-speaker','secondary',d.speakers.length>=4?'disabled':''):''}</div>
@@ -110,21 +113,97 @@ function publishView(d){
   ${!test?`<section class="form-section"><h2>Partner tracking links</h2><p>Give each partner their own link so registrations can be attributed to them.</p>${button('Create tracking links','tracking','secondary',w.number?'':'disabled')}${!w.number?'<p class="help">Available after the page is published.</p>':''}${artifacts('tracking').slice(0,1).map(a=>`<div class="actions">${a.data.sheet?`<a href="${esc(a.data.sheet)}" target="_blank" rel="noopener">Open tracking spreadsheet</a>`:''}<a href="/api/webinars/${w.id}/tracking.csv">Download tracking links</a></div>`).join('')}</section>`:''}`;
 }
 function editor(){
-  clearTimeout(pollTimer);const d=w.data,index=steps.findIndex(([key])=>key===step),p=progressFor(w);
-  app.innerHTML=`<div class="editor-heading"><a class="back-link" href="#">← All webinars</a><div class="editor-title"><div><div class="row-title"><span class="badge ${w.mode}">${w.mode==='practice'?'Test webinar':'Real webinar'}</span><span class="status ${p.tone}">${p.label}</span></div><h1>${esc(plain(d.title)||'Untitled webinar')}</h1></div><div class="actions">${button('Save changes','save','secondary',w.zoom_event_id?'disabled':'')}${button('Make a copy','clone','quiet')}${w.mode==='practice'?button('Create a real copy','live','quiet'):''}</div></div></div>
-  <div class="workspace"><nav class="steps" aria-label="Webinar setup steps">${steps.map(([key,label],i)=>button(`<span class="nav-number">${i+1}</span>${label}`,'step',key===step?'active':'',`data-step="${key}" ${key===step?'aria-current="step"':''}`)).join('')}<p>Your changes are saved when you move between steps.</p></nav><section class="editor">${jobs()}<div id="step-body">${({brief:briefView,design:designView,registration:registrationView,publish:publishView}[step]||briefView)(d)}</div><div class="step-footer">${index>0?button('Back: '+steps[index-1][1],'step','quiet',`data-step="${steps[index-1][0]}"`):'<span></span>'}${index<steps.length-1?button('Continue: '+steps[index+1][1],'step','cyan',`data-step="${steps[index+1][0]}"`):''}</div></section></div>`;
+  try{localStorage.setItem('studio-step:'+w.id,step);}catch{}
+  clearTimeout(pollTimer);const d=w.data,currentSteps=stageSteps(stageFor(step)),index=currentSteps.findIndex(([key])=>key===step),p=progressFor(w);
+  app.innerHTML=`<div class="editor-heading"><a class="back-link" href="#">← All webinars</a><div class="editor-title"><div><div class="row-title"><span class="badge ${w.mode}">${w.mode==='practice'?'Test webinar':'Real webinar'}</span><span class="status ${p.tone}">${p.label}</span></div><h1>${esc(plain(d.title)||'Untitled webinar')}</h1></div><div class="actions"><span id="save-state" class="help">${dirty?'Unsaved changes':'Saved'}</span>${button('Save','save','secondary',stageFor(step)==='landing'&&w.zoom_event_id?'disabled':'')}<details class="more-actions"><summary>More</summary>${button('Make a copy','clone','quiet')}${w.mode==='practice'?button('Create a real copy','live','quiet'):''}</details></div></div></div>
+  <nav class="stage-tabs" aria-label="Webinar stages">${stages.map(([key,label])=>button(label,'stage',stageFor(step)===key?'active':'quiet',`data-stage="${key}" ${stageFor(step)===key?'aria-current="page"':''}`)).join('')}</nav><div class="workspace"><nav class="steps" aria-label="Webinar setup steps">${currentSteps.map(([key,label],i)=>button(`<span class="nav-number">${i+1}</span>${label}`,'step',key===step?'active':'',`data-step="${key}" ${key===step?'aria-current="step"':''}`)).join('')}<p>Your changes are saved when you move between steps.</p></nav><section class="editor">${jobs()}<div id="step-body">${stageFor(step)==='landing'?({brief:briefView,design:designView,registration:registrationView,publish:publishView}[step]||briefView)(d):step==='polls'?pollsView(production.data,w):step==='report'?reportView(production.data,w):preparationView(step,production.data,w,session.features)}</div><div class="step-footer">${index>0?button('Back: '+currentSteps[index-1][1],'step','quiet',`data-step="${currentSteps[index-1][0]}"`):'<span></span>'}${index<currentSteps.length-1?button('Continue: '+currentSteps[index+1][1],'step','cyan',`data-step="${currentSteps[index+1][0]}"`):''}</div></section></div>`;
   const latest=w.jobs?.[0];if(latest?.status==='failed')$('#step-body').insertAdjacentHTML('afterbegin',`<div class="notice-block error" role="alert"><strong>${jobLabel(latest.type)} failed.</strong><p>${esc(latest.error)}</p></div>`);
-  bindFields();if(w.jobs?.some(j=>['running','queued'].includes(j.status))){const id=w.id;pollTimer=setTimeout(()=>action(async()=>{if(w?.id===id){w=await api('/api/webinars/'+id);editor();}}),5000);}
+  bindFields();bindProduction();watchJobs();
 }
 function assign(key,value){const parts=key.split('.');let obj=w.data;for(let i=0;i<parts.length-1;i++){const p=parts[i];if(obj[p]==null)obj[p]=/^\d+$/.test(parts[i+1])?[]:{};obj=obj[p];}obj[parts.at(-1)]=value;}
 function collect(){document.querySelectorAll('[data-field]').forEach(el=>{const key=el.dataset.field;if(key==='sourceText')return;let value=el.type==='checkbox'?el.checked:el.value;if(['topics','trackingPartners'].includes(key)||key.endsWith('.options'))value=value.split('\n').map(x=>x.trim()).filter(Boolean);if(['duration','heroPosition','dividerPosition'].includes(key)||key.endsWith('.imagePosition'))value=Number(value);assign(key,value);});}
-async function save(){if(!w||w.zoom_event_id)return;collect();const updated=await api('/api/webinars/'+w.id,'PATCH',{data:w.data});w={...w,...updated};}
+function setProduction(value){production=value;productionSaved=structuredClone(value.data);}
+const productionValue=(data,key)=>key==='polls'?(data[key]||[]):(data[key]||'');
+const productionKeys=['prepNotes','finalNotes','pollNotes','reportNotes','clientName','recordingUrl','polls'];
+async function save(){
+ if(!w)return;
+ if(stageFor(step)!=='landing'){
+  collectProduction();const changes=Object.fromEntries(productionKeys.filter(k=>JSON.stringify(productionValue(production.data,k))!==JSON.stringify(productionValue(productionSaved,k))).map(k=>[k,production.data[k]]));
+  if(Object.keys(changes).length){
+   const path='/api/webinars/'+w.id+'/production';
+   try{setProduction(await api(path,'PATCH',{revision:production.revision,data:changes}));}
+   catch(e){
+    if(e.status!==409)throw e;
+    const fresh=await api(path);
+    if(Object.keys(changes).some(k=>JSON.stringify(productionValue(fresh.data,k))!==JSON.stringify(productionValue(productionSaved,k))))throw e;
+    setProduction(await api(path,'PATCH',{revision:fresh.revision,data:changes}));
+   }
+  }
+ }else if(!w.zoom_event_id){collect();const updated=await api('/api/webinars/'+w.id,'PATCH',{data:w.data});w={...w,...updated};}
+ dirty=false;if($('#save-state'))$('#save-state').textContent='Saved';
+}
+
 async function upload(file){const init=await api('/api/webinars/'+w.id+'/upload','POST',{name:file.name,mime:file.type,size:file.size,kind:'image'});const parts=[];for(let offset=0,n=1;offset<file.size;offset+=init.partSize,n++){notice('Uploading '+file.name+' · '+Math.floor(offset/file.size*100)+'%');parts.push(await api('/api/uploads/'+init.id+'/'+n,'PUT',file.slice(offset,offset+init.partSize)));}return api('/api/uploads/'+init.id+'/complete','POST',{parts});}
 function bindFields(){
+  document.querySelectorAll('[data-field]').forEach(el=>el.addEventListener('input',markDirty));
   document.querySelectorAll('[data-image-upload]').forEach(el=>el.onchange=()=>action(async()=>{if(!el.files[0])return;collect();const r=await upload(el.files[0]);assign(el.dataset.imageUpload,r.url);const target=document.querySelector(`[data-field="${el.dataset.imageUpload}"]`);if(target)target.value=r.url;await save();w=await api('/api/webinars/'+w.id);editor();notice('Photo uploaded.');},el));
   document.querySelectorAll('[data-crop]').forEach(el=>el.oninput=()=>{const preview=document.querySelector(`[data-image-preview="${el.dataset.crop}"]`);if(preview)preview.style.objectPosition='center '+el.value+'%';});
 }
 async function run(name,data={}){await save();await api('/api/webinars/'+w.id+'/'+name,'POST',data);w=await api('/api/webinars/'+w.id);editor();}
+
+function markDirty(){dirty=true;if($('#save-state'))$('#save-state').textContent='Unsaved changes';}
+function collectProduction(){
+  document.querySelectorAll('[data-production]').forEach(el=>{
+    const parts=el.dataset.production.split('.');let obj=production.data;
+    for(let i=0;i<parts.length-1;i++){if(obj[parts[i]]==null)obj[parts[i]]=/^\d+$/.test(parts[i+1])?[]:{};obj=obj[parts[i]];}
+    let value=el.type==='checkbox'?el.checked:el.value;
+    if(parts.at(-1)==='answers')value=value.split('\n').map(x=>x.trim()).filter(Boolean);
+    obj[parts.at(-1)]=value;
+  });
+}
+async function reloadProduction(){w=await api('/api/webinars/'+w.id);setProduction(await api('/api/webinars/'+w.id+'/production'));dirty=false;editor();}
+function watchJobs(){
+  if(!w.jobs?.some(j=>['running','queued'].includes(j.status)))return;
+  const id=w.id;pollTimer=setTimeout(()=>{
+    if(busy||dirty||document.activeElement?.matches('input,textarea,select')){watchJobs();return;}
+    action(async()=>{if(w?.id===id)await reloadProduction();});
+  },5000);
+}
+function bindProduction(){
+  document.querySelectorAll('[data-production]').forEach(el=>el.addEventListener('input',markDirty));
+  document.querySelectorAll('[data-notes-file]').forEach(el=>el.onchange=()=>action(async()=>{
+    const file=el.files[0];if(!file)return;if(file.size>200000)throw new Error('Use a text file below 200 KB.');
+    const value=await file.text();if(value.length>60000)throw new Error('Keep the key decisions and notes in a file below 60,000 characters.');
+    const target=document.querySelector('[data-production="'+el.dataset.notesFile+'"]');const combined=[target.value,value].filter(Boolean).join('\n\n');if(combined.length>60000)throw new Error('The combined notes are too long. Keep the key decisions and discussion points.');target.value=combined;markDirty();await save();notice('Notes added and saved.');
+  },el));
+  if($('#results-upload'))$('#results-upload').onsubmit=e=>{e.preventDefault();return action(async()=>{
+    await save();const read=async name=>{const f=e.target.querySelector('[name='+name+']').files[0];if(!f)return '';if(f.size>1500000)throw new Error('Each CSV must be below 1.5 MB.');return f.text();};
+    const registrationCSV=await read('registration'),attendanceCSV=await read('attendance');
+    await api('/api/webinars/'+w.id+'/production/import','POST',{registrationCSV,attendanceCSV,sourceName:'Uploaded Zoom exports'});await reloadProduction();notice('Results loaded. Add your discussion notes, then create the report.');
+  },e.submitter);};
+}
+async function productionAction(a,b){
+  if(!['produce','sample-results','sync-polls','add-poll','remove-poll','google-export','copy-draft'].includes(a))return false;
+  const base='/api/webinars/'+w.id+'/production';
+  if(a==='add-poll'||a==='remove-poll'){
+    collectProduction();production.data.polls||=[];
+    if(a==='add-poll'){if(production.data.polls.length>=10)return true;production.data.polls.push({title:'Poll '+(production.data.polls.length+1),question:'',answers:[],anonymous:true,type:'single',cue:''});}
+    else production.data.polls.splice(Number(b.dataset.index),1);
+    markDirty();await save();editor();return true;
+  }
+  if(a==='copy-draft'){
+    const r=production.data.report,k=b.dataset.kind;await navigator.clipboard.writeText(r[k+'Subject']+'\n\n'+r[k+'Body']);notice('Email draft copied.');return true;
+  }
+  if(a==='sync-polls'){
+    if(!$('#polls-reviewed')?.checked)throw new Error('Review the polls and tick the confirmation first.');
+    await save();notice('Saving and checking the polls in Zoom…');await api(base+'/polls-sync','POST',{reviewed:true});await reloadProduction();notice('Polls saved and verified in Zoom.');return true;
+  }
+  await save();
+  if(a==='produce'){await api(base+'/run','POST',{type:b.dataset.type,source:b.dataset.source||'saved'});await reloadProduction();return true;}
+  if(a==='sample-results'){await api(base+'/run','POST',{type:'audience-load',source:'sample'});await reloadProduction();return true;}
+  if(a==='google-export'){notice('Creating your Google files…');await api(base+'/google-export','POST',{});await reloadProduction();notice('Google files are ready.');return true;}
+  return false;
+}
 
 async function settingsView(){
   const admin=session.user.role==='admin',s=admin?await api('/api/settings'):null;
@@ -132,28 +211,31 @@ async function settingsView(){
   const setting=(label,key,type='password')=>`<label class="field">${label}<input ${s.managed?.includes(key)?'disabled':''} data-setting="${key}" type="${type}" autocomplete="off" placeholder="${s.managed?.includes(key)?'Managed for the team':configured(key)?'Saved — leave blank to keep':'Not connected'}" value="${type!=='password'?esc(s[key]||''):''}"></label>`;
   const service=(name,description,connected)=>`<div class="service-row"><div><h3>${name}</h3><p>${description}</p></div><span class="status ${connected?'good':'neutral'}">${connected?'Set up':'Not connected'}</span></div>`;
   app.innerHTML=`<div class="settings-heading"><a class="back-link" href="#">← All webinars</a><h1>Settings</h1></div><div class="settings-content"><section class="settings-card"><h2>Your account</h2><form id="profile-form"><div class="rows"><label class="field">Your name<input name="name" maxlength="100" value="${esc(session.user.name)}" required></label><label class="field">Sign-in email<input type="email" value="${esc(session.user.email)}" readonly></label></div><button type="submit" class="cyan">Save name</button></form></section>
-  ${admin?`<section class="settings-card"><h2>Services used by Studio</h2><p>Check that Zoom and page publishing are ready before creating an event.</p>${service('Zoom','Creates events and saves registrations, answers and consent.',session.features.zoom)}${service('Page publishing','Publishes webinar pages on impatient.health.',session.features.publishing)}${service('Google Docs and Sheets','Optional. Imports copy and creates tracking spreadsheets.',session.features.documentImport)}${service('Copy and question suggestions','Optional. Turns source copy into page fields and suggests questions.',session.features.copySuggestions)}<div class="actions">${button('Check services','connections','secondary')}</div><div id="connection-results" aria-live="polite"></div>
-  <details class="advanced-settings"><summary>Manage service connections</summary><p class="help">These settings are for the person who manages Studio. Saved values can be left blank.</p><h3>Zoom</h3><div class="rows">${setting('Account ID','zoomAccount')}${setting('Client ID','zoomClient')}${setting('Client secret','zoomSecret')}<label class="field">Zoom hub<select data-setting="zoomHub" id="zoom-hubs"><option value="${esc(s.zoomHub)}">${s.zoomHub?'Current webinar hub':'Check services to find your hub'}</option></select></label></div><h3>Publishing</h3>${setting('Repository access token','githubToken')}<h3>Copy suggestions</h3>${setting('OpenAI API key','openaiKey')}${setting('Model','openaiModel','text')}<h3>Google import</h3><p class="help">Redirect address: <code>${location.origin}/api/google/callback</code></p><div class="rows">${setting('Google client ID','googleClient')}${setting('Google client secret','googleSecret')}</div><div class="actions">${button('Save connection settings','settings-save','cyan')}${button('Connect Google account','google-connect','secondary')}</div></details></section>
+  ${admin?`<section class="settings-card"><h2>Services used by Studio</h2><p>Check that Zoom and page publishing are ready before creating an event.</p>${service('Zoom','Creates events and saves registrations, answers and consent.',session.features.zoom)}${service('Page publishing','Publishes webinar pages on impatient.health.',session.features.publishing)}${service('Google Docs, Slides and Sheets','Imports copy and exports session materials and tracking sheets.',session.features.documentImport)}${service('Drafting service','Creates agenda drafts, session packs, questions and reports.',session.features.copySuggestions)}<div class="actions">${button('Check services','connections','secondary')}</div><div id="connection-results" aria-live="polite"></div>
+  <details class="advanced-settings"><summary>Manage service connections</summary><p class="help">These settings are for the person who manages Studio. Saved values can be left blank.</p><h3>Zoom</h3><div class="rows">${setting('Account ID','zoomAccount')}${setting('Client ID','zoomClient')}${setting('Client secret','zoomSecret')}<label class="field">Zoom hub<select data-setting="zoomHub" id="zoom-hubs"><option value="${esc(s.zoomHub)}">${s.zoomHub?'Current webinar hub':'Check services to find your hub'}</option></select></label></div><h3>Publishing</h3>${setting('Repository access token','githubToken')}<h3>Drafting service</h3>${setting('OpenAI API key','openaiKey')}${setting('Model','openaiModel','text')}<h3>Google import</h3><p class="help">Redirect address: <code>${location.origin}/api/google/callback</code></p><div class="rows">${setting('Google client ID','googleClient')}${setting('Google client secret','googleSecret')}</div><div class="actions">${button('Save connection settings','settings-save','cyan')}${button('Connect Google account','google-connect','secondary')}</div></details></section>
   <section class="settings-card"><h2>Add a team member</h2><p>Give a colleague their own Studio login. They’ll be able to create and publish webinars without signing into Zoom or GitHub.</p><form id="user-form"><div class="rows">${input('Name','name')}${input('Email address','email','email')}</div><label class="field">Password<input name="password" type="password" minlength="14" autocomplete="new-password" required><span class="help">Use at least 14 characters. Share the login details privately.</span></label><button type="submit" class="cyan">Create team account</button></form></section>`:''}</div>`;
   $('#profile-form').onsubmit=e=>{e.preventDefault();return action(async()=>{const data=await api('/api/profile','POST',Object.fromEntries(new FormData(e.target)));session.user=data.user;header();notice('Your name has been updated.');},e.submitter);};
   if(admin)$('#user-form').onsubmit=e=>{e.preventDefault();return action(async()=>{await api('/api/users','POST',Object.fromEntries(new FormData(e.target)));e.target.reset();notice('Team account created.');},e.submitter);};
 }
 function settingsValues(){return Object.fromEntries([...document.querySelectorAll('[data-setting]')].map(el=>[el.dataset.setting,el.value]));}
 
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-action]');if(!b)return;
   const a=b.dataset.action;if(a==='dismiss-notice'){$('#notice').hidden=true;return;}
   action(async()=>{
+    if(await productionAction(a,b))return;
     if(a==='logout'){await api('/api/logout','POST',{});location.reload();return;}
     if(a==='start'){await startDialog(b.dataset.mode);return;}
     if(a==='close-modal'){$('dialog.modal').close();$('dialog.modal').remove();return;}
     if(a==='filter'){filter=b.dataset.filter;await home();return;}
     if(a==='open'){location.hash='webinar/'+b.dataset.id+'/'+b.dataset.step;return;}
+    if(a==='stage'){await save();step=stageSteps(b.dataset.stage)[0][0];history.replaceState(null,'','#webinar/'+w.id+'/'+step);editor();window.scrollTo({top:0,behavior:'instant'});return;}
     if(a==='step'){await save();step=b.dataset.step;history.replaceState(null,'','#webinar/'+w.id+'/'+step);editor();window.scrollTo({top:0,behavior:'instant'});return;}
     if(a==='save'){await save();notice('Changes saved.');return;}
     if(a==='clone'||a==='live'){await save();const n=await api('/api/webinars/'+w.id+'/clone','POST',{live:a==='live'});location.hash='webinar/'+n.id+'/brief';return;}
     if(a==='template'){collect();w.data.template=b.dataset.template;const count=w.data.template==='panel'?3:2;w.data.speakers=Array.from({length:count},(_,i)=>w.data.speakers[i]||{});await save();editor();return;}
-    if(a==='add-speaker'){collect();if(w.data.speakers.length>=4)return;w.data.speakers.push({});editor();return;}
+    if(a==='add-speaker'){collect();if(w.data.speakers.length>=4)return;w.data.speakers.push({});markDirty();editor();return;}
     if(a==='preview'){await save();$('iframe.preview').src='/preview/'+w.id+'/?v='+Date.now();return;}
     if(a==='mobile'||a==='desktop'){$('iframe.preview').classList.toggle('mobile',a==='mobile');return;}
     if(a==='read-doc'){const r=await api('/api/source','POST',{url:$('[data-field=sourceDoc]').value});if($('[data-field=sourceText]'))$('[data-field=sourceText]').value=r.text;else notice('Document read. Automatic copy import also needs copy suggestions connected.');return;}
@@ -165,16 +247,16 @@ document.addEventListener('click',e=>{
     if(a==='google-connect'){await api('/api/settings','POST',settingsValues());const r=await api('/api/connect/google','POST',{});location.href=r.url;return;}
     if(a==='connections'){
       $('#connection-results').innerHTML='<p>Checking services…</p>';const r=await api('/api/connections/check','POST',{});
-      const labels={zoom:'Zoom',github:'Page publishing',google:'Google Docs and Sheets',openai:'Copy suggestions'};
+      const labels={zoom:'Zoom',github:'Page publishing',google:'Google Docs, Slides and Sheets',openai:'Drafting service'};
       $('#connection-results').innerHTML=Object.entries(r).map(([key,value])=>`<p class="service-result ${value.ok?'good':'pending'}"><strong>${labels[key]||key}:</strong> ${value.ok?(key==='github'&&!value.write?'Connected, but publishing permission is missing.':'Working.'):(key==='google'||key==='openai')?'Not connected. This is optional.':esc(value.error||'Couldn’t connect. Check the connection settings.')}</p>`).join('');
       if(r.zoom.hubs?.length)$('#zoom-hubs').innerHTML=r.zoom.hubs.map(h=>`<option value="${esc(h.hub_id)}">${esc(h.name)}</option>`).join('');return;
     }
   },b);
 });
 async function navigate(){
-  clearTimeout(pollTimer);if(!session.user){loginView(session.setup);return;}
+  clearTimeout(pollTimer);if(w&&dirty)await save();if(!session.user){loginView(session.setup);return;}
   const route=location.hash.slice(1);if(route==='settings'){w=null;await settingsView();return;}
-  if(route.startsWith('webinar/')){const [,id,target]=route.split('/');step=steps.some(([key])=>key===target)?target:'brief';w=await api('/api/webinars/'+id);editor();return;}
+  if(route.startsWith('webinar/')){const [,id,target]=route.split('/');step=steps.some(([key])=>key===target)?target:'brief';w=await api('/api/webinars/'+id);setProduction(await api('/api/webinars/'+id+'/production'));editor();return;}
   await home();
 }
 window.addEventListener('hashchange',()=>action(navigate));

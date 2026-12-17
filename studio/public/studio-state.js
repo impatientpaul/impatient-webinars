@@ -1,4 +1,7 @@
-export const steps=[['brief','Webinar details'],['design','Design & speakers'],['registration','Registration form'],['publish','Test & publish']];
+export const steps=[['brief','Webinar details'],['design','Speakers & images'],['registration','Registration form'],['publish','Test & publish'],['prep-draft','Draft agenda'],['prep-final','Final session pack'],['polls','Live polls'],['report','Report & follow-up']];
+export const stages=[['landing','Landing page'],['prepare','Prepare the session'],['after','After the webinar']];
+export const stageFor=step=>['prep-draft','prep-final','polls'].includes(step)?'prepare':step==='report'?'after':'landing';
+export const stageSteps=stage=>steps.filter(([key])=>stageFor(key)===stage);
 
 export function readSession(data){
   return {...data,templates:Array.isArray(data.templates)?data.templates:[],features:data.features||{},csrf:data.user?.csrf||data.csrf};
@@ -22,7 +25,7 @@ export function progressFor(w){
   return {label:'Draft',step:'brief',tone:'neutral'};
 }
 
-export function jobLabel(type){return ({zoom:'Setting up Zoom',activate:'Opening registration',verify:'Checking registration',publish:'Publishing the webinar page','publish-practice':'Publishing the test page',questions:'Suggesting registration questions',import:'Reading your copy',tracking:'Creating tracking links'})[type]||'Updating webinar';}
+export function jobLabel(type){return ({'audience-load':'Loading Zoom results','prep-draft':'Drafting the agenda','prep-final':'Creating the session pack','poll-draft':'Drafting live polls','event-report':'Preparing the report',zoom:'Setting up Zoom',activate:'Opening registration',verify:'Checking registration',publish:'Publishing the webinar page','publish-practice':'Publishing the test page',questions:'Suggesting registration questions',import:'Reading your copy',tracking:'Creating tracking links'})[type]||'Updating webinar';}
 
 export function dateLabel(value,zone='Europe/London'){
   if(!value||!Number.isFinite(Date.parse(value)))return 'Date not set';

@@ -1,0 +1,57 @@
+import {HttpError, safeFetch} from './util.mjs';
+
+export function publicImageURL(value) {
+  let u;
+  try { u = new URL(value); } catch { throw new HttpError(400, 'Use a complete HTTPS image address.'); }
+  const host = u.hostname.toLowerCase();
+  if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443') ||
+      !host.includes('.') || /(^|\.)(localhost|local|internal|test|invalid)$/.test(host) ||
+      host.startsWith('[') || /^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    throw new HttpError(400, 'Use a public HTTPS image link, or upload the image.');
+  }
+  u.hash = '';
+  return u;
+}
+
+export async function publicImage(value) {
+  let url = publicImageURL(value);
+  for (let hop = 0; hop < 5; hop++) {
+    const r = await safeFetch(url.href, {redirect:'manual'});
+    if ([301,302,303,307,308].includes(r.status)) {
+      const target = r.headers.get('location');
+      if (!target) throw new HttpError(400, 'The image link did not provide an image.');
+      url = publicImageURL(new URL(target, url).href);
+      continue;
+    }
+    if (!r.ok) throw new HttpError(400, 'An image failed to load. Replace it before publishing.');
+    return r;
+  }
+  throw new HttpError(400, 'The image link redirects too many times. Upload the image instead.');
+}
+
+export async function assetBytes(response, limit = 15000000) {
+  if (!response.ok) throw new HttpError(400, 'A page asset failed to load.');
+  if (Number(response.headers.get('content-length')) > limit) throw new HttpError(400, 'A page asset exceeds 15 MB.');
+  const reader = response.body?.getReader();
+  if (!reader) throw new HttpError(400, 'A page asset was empty.');
+  const chunks = []; let size = 0;
+  while (true) {
+    const {done,value} = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) { await reader.cancel(); throw new HttpError(400, 'A page asset exceeds 15 MB.'); }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size); let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
+export function imageExtension(bytes) {
+  if (bytes[0]===255 && bytes[1]===216 && bytes[2]===255) return 'jpg';
+  if ([137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v)) return 'png';
+  const head = new TextDecoder().decode(bytes.subarray(0,12));
+  if (/^GIF8[79]a/.test(head)) return 'gif';
+  if (head.startsWith('RIFF') && head.slice(8)==='WEBP') return 'webp';
+  throw new HttpError(400, 'An image link returned something other than a JPG, PNG, WebP or GIF. Upload the image itself.');
+}

@@ -1,0 +1,13 @@
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'editor', password TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL, csrf TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS webinars (id TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK(mode IN ('practice','live')), number INTEGER UNIQUE, status TEXT NOT NULL DEFAULT 'draft', data TEXT NOT NULL, zoom_event_id TEXT UNIQUE, zoom_session_id TEXT, zoom_ticket_id TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, webinar_id TEXT, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL UNIQUE, upload_id TEXT, complete INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, webinar_id TEXT NOT NULL, type TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', input TEXT NOT NULL, output TEXT, error TEXT, progress INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_job ON jobs(webinar_id,type) WHERE status IN ('queued','running');
+CREATE TABLE IF NOT EXISTS artifacts (id TEXT PRIMARY KEY, webinar_id TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS registrations (id TEXT PRIMARY KEY, webinar_id TEXT NOT NULL, email_hash TEXT NOT NULL, status TEXT NOT NULL, ticket_id TEXT, data TEXT NOT NULL, tracking TEXT NOT NULL, consent_at TEXT NOT NULL, consent_text TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(webinar_id,email_hash));
+CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, hits INTEGER NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS audit (id TEXT PRIMARY KEY, actor TEXT NOT NULL, webinar_id TEXT, action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS publication_reservations (number INTEGER PRIMARY KEY, webinar_id TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL);

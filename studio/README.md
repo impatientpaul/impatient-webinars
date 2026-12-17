@@ -8,6 +8,8 @@ The application builds. Its 24 automated tests pass, including time-zone convers
 
 **It is not yet deployed or verified against live Zoom, Google, GitHub publishing, OpenAI, YouTube or Cloudflare Containers. Do not give it to the team until the acceptance checks below pass.** A local preview is not proof that the connected workflow works.
 
+Cloudflare deployment access was connected on 17 December 2026. The separate `impatient-webinar-studio` D1 database exists and migration `0001.sql` has been applied. No existing router or webinar was changed. Deployment is waiting for approval to enable Workers Paid (required for Containers) and activate R2. Neither paid service has been enabled. Service connections and the initial Studio administrator are still to be configured.
+
 ## What the colleague does
 
 1. Sign in to Studio and start a practice webinar.
@@ -34,6 +36,8 @@ npm test
 npx wrangler d1 create impatient-webinar-studio
 npx wrangler r2 bucket create impatient-webinar-studio-files
 ```
+
+The D1 creation step is already complete in Paul's account; don't create another database there. For a new account, create the resources and replace the database ID below as usual.
 
 Put the returned D1 database ID into `wrangler.jsonc`. The ID is a deployment identifier, not a secret. Apply the database migration and set these two Worker secrets through Cloudflare's secure entry mechanism:
 

@@ -4,7 +4,7 @@
   "compatibility_date": "2026-12-17",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {"directory":"dist","binding":"ASSETS","run_worker_first":true},
-  "d1_databases": [{"binding":"DB","database_name":"impatient-webinar-studio","database_id":"REPLACE_WITH_CREATED_DATABASE_ID","migrations_dir":"migrations"}],
+  "d1_databases": [{"binding":"DB","database_name":"impatient-webinar-studio","database_id":"8590ed49-84b0-4b86-b2b3-3e03d305e554","migrations_dir":"migrations"}],
   "r2_buckets": [{"binding":"FILES","bucket_name":"impatient-webinar-studio-files"}],
   "containers": [{"class_name":"MediaContainer","scheduling_policy":"durable_object","images":{"base":{"dockerfile":"./media/Dockerfile"}}}],
   "durable_objects": {"bindings":[{"name":"MEDIA","class_name":"MediaContainer"}]},

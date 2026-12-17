@@ -1,5 +1,6 @@
 # Cloudflare settings for the webinar router. Deployed automatically by
 # .github/workflows/webinar-worker.yml — nobody needs to run this by hand.
+# The CLOUDFLARE_API_TOKEN repository secret expires on 17 December 2027; renew it before then.
 #
 # Zoom credentials are Cloudflare secrets, set once in the Cloudflare dashboard
 # (Workers & Pages > worker > Settings > Variables and Secrets), never in this repository:

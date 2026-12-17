@@ -10,7 +10,9 @@ The live checks passed for administrator setup and sign-in, all three practice-p
 
 The separate Studio Zoom app is now active and centrally connected. On 17 December 2026, Studio created one labelled practice event for 10 February 2027 at 15:00 London, configured both registration questions and consent, opened registration, and registered the acceptance tester. Readback verified the ticket, both answers, consent and tracking source. A repeated submission returned `already_registered` without a second ticket. One matching Zoom confirmation email was found in the tester's inbox. The practice event and its temporary acceptance account remain for review. No webinar number was allocated and existing webinars were unchanged.
 
-**Real Zoom registration has passed; live publishing verification is still pending.** The repository-scoped GitHub publishing credential is now stored as an encrypted Worker secret, with Contents read/write for `impatientpaul/impatient-webinars` and an expiry of 17 March 2027. The owner's permanent Studio login still needs setup. The existing Impatient Webinar Registration app is unchanged. Studio remains an internal acceptance build, not ready for team release.
+**Real Zoom registration and deployed practice publishing have passed.** The normal signed-in publishing action created a dedicated practice branch and a pinned static page. Readback matched every served file to its GitHub blob, including the images, styles, JavaScript and font. Checks also confirmed two questions, required consent, the full country list, private practice access, tracking-query preservation and no provider branding. Repeating the existing registration confirmed success without another ticket, and Zoom readback verified the answers, consent and tracking again. The repository's `main` branch remained unchanged and there were no number reservations.
+
+The repository-scoped GitHub publishing credential is stored as an encrypted Worker secret, with Contents read/write for `impatientpaul/impatient-webinars` and an expiry of 17 March 2027. The owner's permanent Studio login still needs setup. Google document import and AI suggestions aren't connected; enter copy and questions directly for this first trial. The existing Impatient Webinar Registration app is unchanged. Studio remains an internal acceptance build, not ready for team release.
 
 Video, preparation materials, polls and reports are outside this release. Their earlier implementation files remain in the repository, but their app routes are disabled and they aren't offered in the interface. Continue using the existing video service.
 
@@ -22,7 +24,7 @@ Video, preparation materials, polls and reports are outside this release. Their 
 4. Test registration, check the saved answers and confirm that exactly one joining email arrived.
 5. Create a live copy, test that separate event and publish. Studio assigns the next webinar number and creates partner tracking links.
 
-Practice pages use `/practice/<uuid>/` and never allocate a webinar number. The new “Test publishing” step writes the exact static page bundle to its own `studio-practice-<uuid>` branch, reads back its file manifest, and serves the pinned files through the signed-in practice URL. It never updates `main`. This step has passed local regression checks but still needs deployment and a live acceptance run. Practice copy and images are saved in the GitHub repository, so use past or approved public material when testing. A live copy starts without a Zoom ID, ticket ID or carried-over test result. It owns a separate copy of its images.
+Practice pages use `/practice/<uuid>/` and never allocate a webinar number. The “Test publishing” step writes the exact static page bundle to its own `studio-practice-<uuid>` branch, reads back its file manifest, and serves the pinned files through the signed-in practice URL. It never updates `main`. This step passed its deployed acceptance run on 17 December 2026. Practice copy and images are saved in the GitHub repository, so use past or approved public material when testing. A live copy starts without a Zoom ID, ticket ID or carried-over test result. It owns a separate copy of its images.
 
 ## Deployment and administrator setup
 
@@ -110,7 +112,7 @@ Publishing requires a verified Zoom registration and confirmation of the joining
 
 - Give the owner the permanent password setup link; complete the deployed editor access check. Automated checks already cover role restrictions, CSRF and setup-link expiry/reuse.
 - Complete a browser-driven acceptance pass with the owner's permanent account. The deployed registration API has passed real Zoom event, ticket, question, consent, tracking and email checks. Duplicate and lost-response handling also have automated regression coverage.
-- Deploy and run the new practice-publishing check. Verify every bundled asset and the practice registration flow. Production company-domain publishing still needs a separate acceptance check before releasing a real numbered page.
+- Production company-domain publishing needs a separate acceptance check before releasing a real numbered page. Practice publishing has passed without consuming a number or changing `main`.
 - Review laptop/mobile and light/dark OS settings with real event content.
 
 Known limits: importing an existing Zoom event isn't implemented; Zoom panelist invitations and account-specific production settings need further configuration; published pages are locked rather than supporting versioned edits. These remain visible release limitations, not completed capabilities.

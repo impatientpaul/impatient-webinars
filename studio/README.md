@@ -8,7 +8,7 @@ Deployed at https://impatient-webinar-studio.paulsimms.workers.dev/ on Cloudflar
 
 The live checks passed for administrator setup and sign-in, all three practice-page previews, image upload and readback, copying a practice page to a separate live draft, and sign-out. No webinar number or Zoom event was created by those checks. Disposable test accounts and drafts were removed afterwards.
 
-**Real Zoom registration and GitHub publishing have not passed acceptance testing.** Their central connections and the initial real administrator still need setup. The Zoom sign-in attempt was rejected. The app is available for setup and internal review, not ready for team release.
+**Real Zoom registration and GitHub publishing have not passed acceptance testing.** Their central connections and the initial real administrator still need setup. Zoom is signed in. A separate inactive Server-to-Server app named Impatient Webinar Studio has been prepared with the eleven core permissions listed below and is awaiting activation approval. The existing Impatient Webinar Registration app is unchanged. The app is available for setup and internal review, not ready for team release.
 
 Video, preparation materials, polls and reports are outside this release. Their earlier implementation files remain in the repository, but their app routes are disabled and they aren't offered in the interface. Continue using the existing video service.
 

@@ -1,0 +1,30 @@
+export const steps=[['brief','Webinar details'],['design','Design & speakers'],['registration','Registration form'],['publish','Test & publish']];
+
+export function readSession(data){
+  return {...data,templates:Array.isArray(data.templates)?data.templates:[],features:data.features||{},csrf:data.user?.csrf||data.csrf};
+}
+
+export async function signInSession(request,credentials){
+  await request('/api/login','POST',credentials);
+  // Login returns identity and a cookie. Fetch the full session so templates and
+  // feature availability are retained on the first visit as well as on refresh.
+  return readSession(await request('/api/session'));
+}
+
+export function progressFor(w){
+  const tested=!!(w.registrationTest||w.data?.registrationTest);
+  const emailed=!!(w.emailConfirmed||w.data?.emailConfirmed);
+  if(w.status==='published')return {label:'Published',step:'publish',tone:'good'};
+  if(tested&&emailed)return {label:w.mode==='practice'?'Registration tested':'Ready to publish',step:'publish',tone:'good'};
+  if(['practice-ready','registration-ready'].includes(w.status))return {label:'Ready to test registration',step:'publish',tone:'pending'};
+  if(w.status==='zoom-ready')return {label:'Zoom event created',step:'publish',tone:'pending'};
+  if(w.status==='zoom-draft')return {label:'Zoom setup incomplete',step:'publish',tone:'pending'};
+  return {label:'Draft',step:'brief',tone:'neutral'};
+}
+
+export function jobLabel(type){return ({zoom:'Setting up Zoom',activate:'Opening registration',verify:'Checking registration',publish:'Publishing the webinar page','publish-practice':'Publishing the test page',questions:'Suggesting registration questions',import:'Reading your copy',tracking:'Creating tracking links'})[type]||'Updating webinar';}
+
+export function dateLabel(value,zone='Europe/London'){
+  if(!value||!Number.isFinite(Date.parse(value)))return 'Date not set';
+  return new Intl.DateTimeFormat('en-GB',{timeZone:zone,day:'numeric',month:'short',year:'numeric'}).format(new Date(value));
+}

@@ -6,9 +6,11 @@ An internal app for creating a branded landing page, configuring its Zoom event,
 
 Deployed at https://impatient-webinar-studio.paulsimms.workers.dev/ on Cloudflare Workers, Workflows and D1. It uses the Free plan. R2 and Containers are not configured or required. Existing webinar pages, routing and registration services are unchanged.
 
-The live checks passed for administrator setup and sign-in, all three practice-page previews, image upload and readback, copying a practice page to a separate live draft, and sign-out. No webinar number or Zoom event was created by those checks. Disposable test accounts and drafts were removed afterwards.
+The live checks passed for administrator setup and sign-in, all three practice-page previews, image upload and readback, copying a practice page to a separate live draft, and sign-out. The earlier disposable interface-test accounts and drafts were removed afterwards.
 
-**Real Zoom registration and GitHub publishing have not passed acceptance testing.** Their central connections and the initial real administrator still need setup. Zoom is signed in. A separate inactive Server-to-Server app named Impatient Webinar Studio has been prepared with the eleven core permissions listed below and is awaiting activation approval. The existing Impatient Webinar Registration app is unchanged. The app is available for setup and internal review, not ready for team release.
+The separate Studio Zoom app is now active and centrally connected. On 17 December 2026, Studio created one labelled practice event for 10 February 2027 at 15:00 London, configured both registration questions and consent, opened registration, and registered the acceptance tester. Readback verified the ticket, both answers, consent and tracking source. A repeated submission returned `already_registered` without a second ticket. One matching Zoom confirmation email was found in the tester's inbox. The practice event and its temporary acceptance account remain for review. No webinar number was allocated and existing webinars were unchanged.
+
+**Real Zoom registration has passed; GitHub publishing has not.** The central GitHub publishing credential and the owner's permanent Studio login still need setup. The existing Impatient Webinar Registration app is unchanged. Studio remains an internal acceptance build, not ready for team release.
 
 Video, preparation materials, polls and reports are outside this release. Their earlier implementation files remain in the repository, but their app routes are disabled and they aren't offered in the interface. Continue using the existing video service.
 
@@ -37,18 +39,22 @@ npm run deploy
 
 The D1 database already exists in Paul's Cloudflare account. Its identifier is in `wrangler.jsonc`. Don't create another database when updating this deployment.
 
-Two Worker secrets are required. Their values must never be put in GitHub, client-side code or logs.
+Two infrastructure secrets and three Zoom connection secrets are configured on the Worker. Their values must never be put in GitHub, client-side code or logs.
 
 | Variable | Purpose |
 | --- | --- |
 | `SETTINGS_KEY` | Random encryption key, at least 32 random bytes. Protects connections and registrant details. Back it up securely: losing it makes that data unreadable. |
 | `BOOTSTRAP_TOKEN` | Random setup code for creating the first administrator. Remove it after setup. |
+| `ZOOM_ACCOUNT_ID` | Zoom account identifier for the separate Studio app. |
+| `ZOOM_CLIENT_ID` | Client identifier for the separate Studio app. |
+| `ZOOM_CLIENT_SECRET` | Server-to-Server OAuth secret for the separate Studio app. |
+| `GITHUB_TOKEN` | Planned repository-scoped publishing credential; not yet configured. |
 
 Create the first administrator on the initial setup screen, then connect the services in Settings. Colleagues don't need Cloudflare or repository credentials. The Studio interface can later use a separate company hostname without changing existing webinar routing.
 
 ## Central connections
 
-Connection values are encrypted in D1. The interface returns presence flags, not saved secrets.
+Connection values entered through Settings are encrypted in D1. Centrally managed Worker secrets override their corresponding D1 values and can't be replaced by the Settings form. The interface returns presence flags, not saved secrets.
 
 | Setting | Use |
 | --- | --- |
@@ -76,7 +82,7 @@ zoom_events:read:ticket:admin
 zoom_events:read:list_sessions:admin
 ```
 
-`registraion_question` is Zoom's documented spelling. Confirm the available scopes in the account during setup. Studio creates `SIMPLE_EVENT` events with `meeting_type: WEBINAR`, configures questions, checks the free ticket, publishes the event and creates tickets through Zoom Events. It doesn't register people through the ordinary Zoom Webinars API.
+`registraion_question` is Zoom's documented spelling. The live single-session question API uses `answers` for choice arrays, while the published Events reference calls them `options`. Studio supplies both aliases and checks the exact saved choices, types and required flags before opening registration. Confirm the available scopes in the account during setup. Studio creates `SIMPLE_EVENT` events with `meeting_type: WEBINAR`, configures questions, checks the free ticket, publishes the event and creates tickets through Zoom Events. It doesn't register people through the ordinary Zoom Webinars API.
 
 ## Storage and safeguards
 
@@ -101,8 +107,7 @@ Publishing requires a verified Zoom registration and confirmation of the joining
 ## Checks still required before team release
 
 - Create the real administrator and an editor; verify the editor can't read connection values or change team access.
-- Create a practice Zoom event. Check title, date, timezone, free ticket, both questions and exact consent wording.
-- Register through its page. Check the Zoom record, answers and consent; confirm one joining email. Repeat and test a lost response without creating a duplicate.
+- Complete a browser-driven acceptance pass with the owner's permanent account. The deployed registration API has passed real Zoom event, ticket, question, consent, tracking and email checks. Duplicate and lost-response handling also have automated regression coverage.
 - Verify publishing using a disposable non-numbered destination before releasing a real numbered page. Check all assets, the company-domain registration flow and partner attribution.
 - Review laptop/mobile and light/dark OS settings with real event content.
 

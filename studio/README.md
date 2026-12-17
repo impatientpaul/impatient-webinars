@@ -86,6 +86,8 @@ zoom_events:read:list_sessions:admin
 
 ## Storage and safeguards
 
+An existing account can receive a one-use password setup link without sharing a password. Run `node scripts/account-setup-link.mjs <existing-email>` from `studio`, then apply its `.local/account-setup.sql` using Wrangler against the Studio database. Share the URL from `.local/account-setup.json` privately with that account's owner. It expires after one hour; its token stays in the URL fragment and only a hash is stored in D1. Completion preserves the account's role, revokes its old sessions and consumes the link. The script never creates a user or changes permissions. Delete the local link file after handoff.
+
 D1 stores users, sessions, drafts, settings, jobs, registration records and image data. Images must be PNG, JPEG or WebP and no larger than 15 MB; their bytes are checked before use. Images use the same finite database allowance as other records. Workflows perform the core background jobs.
 
 Session cookies are Secure, HttpOnly and SameSite Strict. Editor writes check origin and CSRF. Registration accepts only a stored event whose registration is open; client-supplied event IDs and ticket definitions aren't trusted. The two answers are validated against their saved choices. Consent stores the wording and timestamp and is sent as a Zoom custom question, not Zoom's separate native marketing-consent field.
@@ -106,7 +108,7 @@ Publishing requires a verified Zoom registration and confirmation of the joining
 
 ## Checks still required before team release
 
-- Create the real administrator and an editor; verify the editor can't read connection values or change team access.
+- Give the owner the permanent password setup link; complete the deployed editor access check. Automated checks already cover role restrictions, CSRF and setup-link expiry/reuse.
 - Complete a browser-driven acceptance pass with the owner's permanent account. The deployed registration API has passed real Zoom event, ticket, question, consent, tracking and email checks. Duplicate and lost-response handling also have automated regression coverage.
 - Deploy and run the new practice-publishing check. Verify every bundled asset and the practice registration flow. Production company-domain publishing still needs a separate acceptance check before releasing a real numbered page.
 - Review laptop/mobile and light/dark OS settings with real event content.

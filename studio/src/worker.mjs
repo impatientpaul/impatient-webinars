@@ -1,5 +1,6 @@
 import {HttpError,json,body,uid,now,text,hash,seal,unseal,safeFetch,parseJson,audit,limited,csv} from './util.mjs';
 import {actor,login,bootstrap,addUser,clearCookie,same} from './auth.mjs';
+import {accountSetupInfo,completeAccountSetup} from './account-setup.mjs';
 import {settings,managedSettings,setSetting,getWebinar,updateWebinar,artifact,artifacts,newJob,jobResult} from './store.mjs';
 import {validateData,TEMPLATES,DEFAULT_CONSENT} from './domain.mjs';
 import {zoom,setupZoom,activateZoom,register,verifyRegistration,savePolls,reports,eventPath} from './zoom.mjs';
@@ -22,6 +23,7 @@ async function mediaAuth(req,env,id){if(!same(req.headers.get('authorization'),'
 async function route(req,env,ctx){const url=new URL(req.url),p=url.pathname,method=req.method,origin=url.origin;
 if(p.startsWith('/api/media/') || /\/api\/webinars\/[^/]+\/(prep|prep-export|polls|transcribe|edit-video|youtube|report)$/.test(p)) throw new HttpError(404,'This step is planned for a later release. This release covers landing pages and registration.');
 if(p==='/api/health')return json({ok:true,service:'Impatient Webinar Studio'});
+if((p==='/api/account-setup'||p==='/api/account-setup/complete')&&method==='POST'){if(req.headers.get('origin')!==origin)throw new HttpError(403,'Invalid setup origin.');await limited(env,'account-setup:'+req.headers.get('cf-connecting-ip'),12,900);const input=await body(req);if(p.endsWith('/complete')){const result=await completeAccountSetup(env,input);await audit(env,result.email,null,'account_setup_completed');return json(result,200,{'set-cookie':clearCookie});}return json(await accountSetupInfo(env,input.token));}
 if(p==='/api/session'){const user=await actor(req,env,{optional:true});return json({user,setup:!(await env.DB.prepare('SELECT email FROM users LIMIT 1').first()),templates:TEMPLATES});}
 if(p==='/api/login'&&method==='POST'){if(req.headers.get('origin')!==origin)throw new HttpError(403,'Invalid sign-in origin.');const result=await login(req,env,await body(req));return json({user:result.user,csrf:result.csrf},200,{'set-cookie':result.cookie});}
 if(p==='/api/bootstrap'&&method==='POST'){if(req.headers.get('origin')!==origin)throw new HttpError(403,'Invalid setup origin.');await limited(env,'bootstrap',5,900);await bootstrap(env,await body(req));return json({ok:true});}

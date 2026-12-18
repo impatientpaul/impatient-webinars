@@ -28,6 +28,20 @@ A folder named `test-<name>` (for example `test-rehearsal`) is served at `www.im
 
 No passwords, tokens or Zoom credentials belong in this repository.
 
+## If something goes wrong after a router change
+
+Don't use GitHub's Revert button for this: reverting removes the deploy workflow too, so Cloudflare would keep running the faulty version.
+
+1. Find the version to restore in Cloudflare (Workers & Pages → `impatient-webinar-router` → Deployments). Each deploy from GitHub is labelled with its commit, for example "GitHub 6fbade0". The router that ran before this repository took over is `3f56ebdd-43a4-4a48-ac7f-cbb86ddd89ea`.
+2. Either use Cloudflare's own Rollback button on that version, or in GitHub run Actions → "Roll back webinar router" with that version ID.
+3. Check `https://www.impatient.health/webinars/router-version`. It shows the live commit; the pre-repository router answers with a 404 page.
+
+A rollback only changes which version Cloudflare runs. Fix the problem in the repository afterwards; the next merge deploys again.
+
+## Repeat sign-ups
+
+If someone submits the form twice, the router remembers the first sign-up for 24 hours (as a one-way hash of the event and email, no personal data) and doesn't send it to Zoom again, so only one confirmation email goes out. When the Zoom app is allowed to list tickets (`zoom_events:read:list_tickets:admin`), the router also checks Zoom itself.
+
 ## One-off setup (account owner only)
 
 1. Cloudflare: create an API token with the "Edit Cloudflare Workers" template, limited to the account that holds `impatient.health`, and save it in this repository under Settings → Secrets and variables → Actions as `CLOUDFLARE_API_TOKEN`.

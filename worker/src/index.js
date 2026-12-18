@@ -87,7 +87,7 @@ async function hasExistingTicket(event, email, accessToken) {
 // Remembers completed sign-ups (as a one-way hash of event + email, no personal data) so a repeat
 // sign-up doesn't reach Zoom again and trigger another confirmation email. Works even when the Zoom
 // app isn't allowed to list tickets. Failures here never block a registration.
-const REMEMBER_SECONDS = 60 * 60 * 24 * 180;
+const REMEMBER_SECONDS = 60 * 60 * 24; // 24 hours: catches repeat clicks without blocking a later re-registration
 async function rememberedKey(env, key) {
   try { return env.WEBINAR_ROUTES ? (await env.WEBINAR_ROUTES.get(`registered:${key}`)) !== null : false; } catch { return false; }
 }

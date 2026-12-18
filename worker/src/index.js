@@ -84,9 +84,25 @@ async function hasExistingTicket(event, email, accessToken) {
   }
 }
 
+// Remembers completed sign-ups (as a one-way hash of event + email, no personal data) so a repeat
+// sign-up doesn't reach Zoom again and trigger another confirmation email. Works even when the Zoom
+// app isn't allowed to list tickets. Failures here never block a registration.
+const REMEMBER_SECONDS = 60 * 60 * 24 * 180;
+async function rememberedKey(env, key) {
+  try { return env.WEBINAR_ROUTES ? (await env.WEBINAR_ROUTES.get(`registered:${key}`)) !== null : false; } catch { return false; }
+}
+async function remember(env, key) {
+  try { if (env.WEBINAR_ROUTES) await env.WEBINAR_ROUTES.put(`registered:${key}`, '1', { expirationTtl: REMEMBER_SECONDS }); } catch { /* ignore */ }
+}
+
 async function createZoomTicket(data, event, source, env) {
+  const ticketKey = await stableExternalTicketId(event.id, data.email);
+  if (await rememberedKey(env, ticketKey)) return 'already_registered';
   const accessToken = await zoomAccessToken(env);
-  if (await hasExistingTicket(event, data.email, accessToken) === true) return 'already_registered';
+  if (await hasExistingTicket(event, data.email, accessToken) === true) {
+    await remember(env, ticketKey);
+    return 'already_registered';
+  }
   const ticket = {
     email: data.email,
     first_name: data.first_name,
@@ -95,7 +111,7 @@ async function createZoomTicket(data, event, source, env) {
     job_title: data.job_title,
     organization: data.organization,
     send_notification: true,
-    external_ticket_id: await stableExternalTicketId(event.id, data.email),
+    external_ticket_id: ticketKey,
     custom_questions: [
       ...event.questions.map(question => ({ title: question.title, answer: data.answers[question.field] })),
       { title: event.consent_question, answer: 'Yes' },
@@ -110,9 +126,9 @@ async function createZoomTicket(data, event, source, env) {
   });
   const body = await response.json().catch(() => ({}));
   const errors = Array.isArray(body.errors) ? body.errors : [];
-  if (response.ok && errors.length === 0) return 'created';
+  if (response.ok && errors.length === 0) { await remember(env, ticketKey); return 'created'; }
   const detail = JSON.stringify(body).toLowerCase();
-  if (response.status === 409 || detail.includes('already') || detail.includes('duplicate')) return 'duplicate';
+  if (response.status === 409 || detail.includes('already') || detail.includes('duplicate')) { await remember(env, ticketKey); return 'duplicate'; }
   if (response.status === 429) throw new ZoomError('ZOOM_BUSY', response.status, body);
   if (response.status < 500 || errors.length > 0) throw new ZoomError('ZOOM_REJECTED', response.status, body);
   throw new ZoomError('ZOOM_UNAVAILABLE', response.status, body);

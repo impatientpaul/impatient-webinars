@@ -201,3 +201,17 @@ test('router-version reports the deployed commit', async () => {
   const res = await worker.fetch(new Request('https://www.impatient.health/webinars/router-version'), { ROUTER_VERSION: 'abc1234' });
   assert.deepEqual(await res.json(), { version: 'abc1234' });
 });
+
+test('without Zoom lookup permission, a repeat sign-up is still caught by the router\'s memory', async () => {
+  const store = new Map();
+  const kv = { get: async k => (store.has(k) ? store.get(k) : null), put: async (k, v) => { store.set(k, v); } };
+  const e = { ...env, WEBINAR_ROUTES: kv };
+  const calls = mockZoom(undefined, { status: 401, body: { code: 104 } });
+  assert.equal((await handleRegistration(post(form()), e, '97', EVENTS)).status, 200);
+  assert.equal((await handleRegistration(post(form()), e, '97', EVENTS)).status, 200);
+  assert.equal((await handleRegistration(post(form({ email: 'PAUL@example.com ' })), e, '97', EVENTS)).status, 200);
+  assert.equal(creates(calls).length, 1);
+  assert.ok([...store.keys()].every(k => /^registered:[0-9a-f]{40}$/.test(k)), 'stores only a hash');
+  assert.equal((await handleRegistration(post(form({ email: 'new@example.com' })), e, '97', EVENTS)).status, 200);
+  assert.equal(creates(calls).length, 2);
+});

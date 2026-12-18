@@ -11,7 +11,7 @@
 - Photo/copy changes reuse the Zoom event and preserve registration evidence. Schedule or question changes update the existing event; changed registration questions require a new check. Definite creation rejections can be retried after correcting the date, without cloning the webinar. Uncertain writes still require reconciliation.
 - Saved webinars can be removed, with a separate warning and opt-in to delete the app-owned Zoom event. Existing Google files and published page files are retained. Deleting the Zoom event closes registration.
 - Confirmation messages have padding on the white panel. Existing practice HTML receives this repair too.
-- Session preparation produces a consistent agenda, facilitator guide and separate poll document with Ana Isabel's contact details. The default is an introduction, three discussion sections, Q&A and close. A prep transcript revises the same saved materials.
+- Session preparation produces the agenda and facilitator guide from the original panel documents. Polls remain in both documents; there is no separate poll document. The agenda contains Ana Isabel's contact details. The default is an introduction, three discussion sections, Q&A and close. A prep transcript revises the same saved materials.
 - Drafts suggest 5–6 live polls, ending with Next steps. Upload requires review and verifies exact wording, answer choices and active status in Zoom while retaining unrelated polls.
 - Google exports copy the actual document/presentation templates into an event folder within the chosen client folder. Re-export updates the same IDs. Tracking spreadsheets use the same event folder.
 - Speaker introductions reuse supplied bios or look for evidence in previous Google agenda documents. Missing evidence is flagged; current approved titles take precedence over old documents.
@@ -19,15 +19,15 @@
 
 ## Validation completed
 
-- `npm test`: 72 passing unit, integration and DOM interaction checks.
+- `npm test`: 81 passing unit, integration and DOM interaction checks.
 - `npm run build`: passed.
-- Native Google API trials successfully created and updated all three documents, including the agenda table with fixed column widths and repeated header rows. PDF rendering was checked visually.
+- Native Google API trials created two panel documents using the 5 November webinar. The export edits only event-specific regions inside copies of the manual originals. It preserves document styles, separators, fixed wording, table geometry and the facilitator checklist. Readback verified identical documentStyle and zero further content edits on repeated export. Both PDFs were reviewed page by page. The obsolete standalone poll test file was moved to Trash.
 - A native Google Slides export successfully used the source master/logo and removed the original event-specific slides. Exported PDF was reviewed.
 - No Zoom event or registration was created during this revision's tests; Zoom writes were tested against isolated fixtures.
 
-## Required before live release
+## Deployment and remaining acceptance checks
 
-1. Authorise the approved Cloudflare deployment connection, then apply migration `0006_lifecycle.sql`, build and deploy the separate Studio Worker. Do not change the existing webinar router, DNS or numbered pages.
+1. Deployment complete: migration `0006_lifecycle.sql` applied and Studio Worker version `66c1cf38-529a-42f0-88f6-f697f6ff59e3` deployed through Wrangler. Existing router, DNS and numbered pages were not changed.
 2. Connect the team's Google OAuth application centrally (Docs, Slides, Sheets and Drive APIs and access to the template/client folders). The Google connector used for development trials is separate from the application's OAuth connection.
 3. Complete the signed-in desktop/mobile browser review and one isolated Zoom lifecycle test. The execution environment's Chromium binary was unavailable and browser downloads were blocked; local visual browser checks are not claimed as passed.
 4. Verify the Zoom poll permissions with an isolated event. Inactive or mismatched polls must not be reported as verified.
@@ -38,3 +38,15 @@
 ## Deployment order and recovery
 
 Apply `npm run db:migrate`, run `npm run build`, then `npm run deploy` after deployment access is explicitly approved. Migration 0006 is additive. If a Worker rollback is needed, keep the new columns and lock table; do not remove existing webinar or registration data. Deploying these changes does not migrate the registration service or webinar95 and does not require a paid plan or video processor.
+
+## Panel comparison outputs
+
+Private QA folder: https://drive.google.com/drive/folders/1lMuN5QL_qB9z_ErJF6MnkDbeRvDS40CM
+
+- Agenda: https://docs.google.com/document/d/1kgVhFPkwJo4ARoLnBEKjZgqu8QkCP3XiJya9bIx93P8/edit
+- Facilitator guide: https://docs.google.com/document/d/1Ufu1otF46KSMvaBy4_ole6yUXn21sUQmcffKYWHjwnY/edit
+- Slides: https://docs.google.com/presentation/d/11XjdbdpWc31DmqtVnn4qDQJs_6rkVgS_68B1AE26T6o/edit
+
+The panel test uses actual historic content to validate the template renderer; it is not a fresh AI-generation acceptance run. The November agenda contained unrelated registration questions; the correct questions from its matching facilitator guide were used in both outputs. No Zoom event, registration or email was created. No historical response counts were inferred: the deck's result slides explicitly await a registration report.
+
+The app database contains no Google OAuth settings. Connector-generated examples do not establish the app's own Google access. The signed-in browser check remains blocked on Studio sign-in; the user’s password was not reset and no session was fabricated.

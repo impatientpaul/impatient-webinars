@@ -1,5 +1,6 @@
-import {materialBlocks,materialsPreview} from './materials.mjs';
+import {materialsPreview} from './materials.mjs';
 import {eventFolder,writeMaterialDoc} from './google-materials.mjs';
+import {DOCUMENT_TEMPLATE_VERSION} from './document-template.mjs';
 import {writeDeck} from './google-deck.mjs';
 import {webinarLock} from './lifecycle.mjs';
 import {HttpError,json,seal,unseal,esc,plain,audit,hash} from './util.mjs';
@@ -33,17 +34,19 @@ export async function productionRoute(req,env,w,action,input,user){
   return new Response(audienceCSV(rows,w.data,segment),{headers:{'content-type':'text/csv; charset=utf-8','content-disposition':`attachment; filename="webinar-${segment}.csv"`,'cache-control':'private, no-store'}});
  }
  if(action==='production/materials'&&method==='GET'){
-  const kind=['agenda','facilitator','polls'].includes(url.searchParams.get('kind'))?url.searchParams.get('kind'):'agenda';
+  const kind=['agenda','facilitator'].includes(url.searchParams.get('kind'))?url.searchParams.get('kind'):'agenda';
   return new Response(materialsPreview(w,p.data,kind),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'private, no-store'}});
  }
  if(action==='production/google-export'&&method==='POST')return webinarLock(env,w.id,async()=>{
   const pack=p.data.finalPack||p.data.draftPack;if(!pack)throw new HttpError(400,'Draft the agenda first.');
   const s=await settings(env);if(!s.googleRefresh)throw new HttpError(409,'The team’s Google connection needs to be set up before files can be saved to Drive. The document previews are available here meanwhile.');
-  const fingerprint=await hash(JSON.stringify({pack,polls:p.data.polls||[],brief:w.data,stats:p.data.sourceSummary}));
+  const fingerprint=await hash(JSON.stringify({templateVersion:DOCUMENT_TEMPLATE_VERSION,pack,polls:p.data.polls||[],brief:w.data,stats:p.data.sourceSummary}));
   if(p.data.googleFiles?.fingerprint===fingerprint)return json(p.data.googleFiles);
   const parent=await eventFolder(env,w,p.data),files={...(p.data.googleFiles||{}),folderId:parent,folder:'https://drive.google.com/drive/folders/'+parent};
   const persist=()=>saveProduction(env,w.id,{googleFiles:files});await persist();
-  for(const kind of ['agenda','facilitator','polls']){const result=await writeMaterialDoc(env,w,p.data,kind,parent,files[kind+'Id'],async id=>{files[kind+'Id']=id;await persist();});files[kind]=result.url;await persist();}
+  files.versions={...(files.versions||{})};
+  for(const kind of ['agenda','facilitator']){const current=(files.versions[kind]||files.templateVersion)===DOCUMENT_TEMPLATE_VERSION;const result=await writeMaterialDoc(env,w,p.data,kind,parent,current?files[kind+'Id']:undefined,async id=>{files[kind+'Id']=id;files.versions[kind]=DOCUMENT_TEMPLATE_VERSION;await persist();});files[kind]=result.url;files.versions[kind]=DOCUMENT_TEMPLATE_VERSION;await persist();}
+  delete files.polls;delete files.pollsId;files.templateVersion=DOCUMENT_TEMPLATE_VERSION;
   const deck=await writeDeck(env,w,p.data,parent,url.origin,files.slidesId,async id=>{files.slidesId=id;await persist();});files.slides=deck.url;files.fingerprint=fingerprint;await persist();return json(files);
  });
  if(action==='production/report'&&method==='GET'){

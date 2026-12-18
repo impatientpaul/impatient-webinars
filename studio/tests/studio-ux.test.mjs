@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {parseHTML} from 'linkedom';
 import {database} from './helpers.mjs';
 import {createDraft} from '../src/create-draft.mjs';
+import {listArchive} from '../src/archive.mjs';
 import {clientSession,updateProfile} from '../src/studio-account.mjs';
 import {production,saveProduction,productionInput} from '../src/production.mjs';
 import {TEMPLATES,validateData} from '../src/domain.mjs';
@@ -59,6 +60,7 @@ test('homepage first sign-in opens the template chooser and creates an empty tes
     else if(path==='/api/login'){signedIn=true;result={user:{email:actor.email,name:actor.name,role:actor.role},csrf:actor.csrf};}
     else if(path==='/api/webinars'&&init.method==='POST'){created=await createDraft(env,JSON.parse(init.body),actor.email);result=created;}
     else if(path==='/api/webinars')result=[];
+    else if(path==='/api/webinar-archive')result=listArchive(Date.parse('2026-12-18T12:00:00Z'));
     else if(path==='/api/webinars/'+created?.id){if(init.method==='PATCH')created.data=validateData(JSON.parse(init.body).data);result={...created,artifacts:[],jobs:[],files:[]};}
     else if(path==='/api/webinars/'+created?.id+'/production'){result=init.method==='PATCH'?await saveProduction(env,created.id,productionInput(JSON.parse(init.body).data),JSON.parse(init.body).revision):await production(env,created.id);}
     else if(path==='/api/webinars/'+created?.id+'/image-import')result={url:'/api/files/imported-image'};
@@ -97,5 +99,14 @@ test('homepage first sign-in opens the template chooser and creates an empty tes
     document.querySelector('[data-stage=after]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelector('#step-body h2').textContent,'Report and follow-up');assert.equal((await production(env,created.id)).revision,1,'Navigation without edits must not invalidate a running draft job');assert.ok(!document.querySelector('#app').textContent.includes('Video editing'));
     location.hash='settings';await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
     const profile=document.querySelector('#profile-form');profile.querySelector('[name=name]').value='Updated name';await profile.onsubmit({preventDefault(){},target:profile});assert.equal(document.querySelector('.account-name').textContent,'Updated name');
+    location.hash='';await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+    document.querySelector('[data-action=start][data-mode=practice]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+    const copy=document.querySelector('[name=copyContent]'),previous=document.querySelector('[name=previous]');copy.checked=true;copy.onchange({target:copy});
+    assert.equal(previous.required,true);assert.equal(previous.querySelectorAll('optgroup[label="Past events"] option').length,12);assert.equal(previous.querySelector('[value="example:panel"]'),null);
+    previous.querySelector('[value="archive:94"]').selected=true;previous.onchange();
+    assert.equal(document.querySelector('[name=template][value=fireside]').checked,true);
+    assert.equal(document.querySelector('#previous-summary a').getAttribute('href'),'https://www.impatient.health/webinars/webinar94/');
+    const copyForm=document.querySelector('#new-webinar-form');await copyForm.onsubmit({preventDefault(){},target:copyForm});await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+    assert.equal(created.data.template,'fireside');assert.equal(created.data.date,'');assert.equal(created.data.speakers[0].name,'Erin Mistry');assert.equal(created.data.questions.length,0);assert.equal(created.number,null);
   }finally{for(const [key,value]of Object.entries(original))value===undefined?delete globalThis[key]:globalThis[key]=value;env.DB.sqlite.close();}
 });

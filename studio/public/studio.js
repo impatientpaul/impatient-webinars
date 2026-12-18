@@ -72,12 +72,49 @@ function templateDiagram(id){return `<div class="template-diagram ${id}" aria-hi
 async function startDialog(mode){
   if(!session.templates.length)await refreshSession();
   if(!session.templates.length)throw new Error('The templates couldn’t be loaded. Please reload Studio.');
-  app.insertAdjacentHTML('beforeend',`<dialog class="modal" aria-labelledby="new-webinar-title"><div class="modal-heading"><h2 id="new-webinar-title">${mode==='practice'?'Create a test webinar':'Create a real webinar'}</h2>${button('×','close-modal','quiet','aria-label="Close"')}</div><p>Choose a layout, then add your content.</p><form id="new-webinar-form"><input type="hidden" name="mode" value="${mode}"><div class="template-options">${session.templates.map((t,i)=>`<label class="template-option">${templateDiagram(t.id)}<span class="choice-heading"><input type="radio" name="template" value="${t.id}" ${i===0?'checked':''}><strong>${esc(t.name)}</strong></span><span class="help">${esc(t.description)}</span><a href="/examples/${t.id}/" target="_blank" rel="noopener">View example</a></label>`).join('')}</div><div class="copy-choice"><label class="check-row"><input type="checkbox" name="copyContent"><span>Start with content from a previous webinar</span></label><div id="previous-choice" hidden><label class="field">Choose the webinar to copy<select name="previous"><option value="">Choose a webinar</option>${session.templates.map(t=>`<option value="example:${t.id}">Sample ${t.name.toLowerCase()} — copy and photos included</option>`).join('')}${savedWebinars.map(x=>`<option value="${esc(x.id)}">${esc(plain(x.title)||'Untitled webinar')} · ${esc(dateLabel(x.start,x.timezone))}</option>`).join('')}</select><span class="help">Only the copy and images are reused. Choose a new date on the next screen.</span></label></div></div><div class="modal-actions">${button('Cancel','close-modal','quiet')}<button type="submit" class="cyan">Continue</button></div></form></dialog>`);
+  let archive=[],archiveError='';
+  try{archive=await api('/api/webinar-archive');}catch{archiveError='The past webinar list couldn’t be loaded. Close this window and try again, or start with empty fields.';}
+  const originalDate=x=>dateLabel(x.date+'T12:00:00Z','Europe/London');
+  const previousOptions=`<option value="">Choose a webinar</option>${archive.length?`<optgroup label="Past events">${archive.map(x=>`<option value="archive:${x.number}">${esc(x.title)} · ${esc(originalDate(x))}</option>`).join('')}</optgroup>`:''}${savedWebinars.length?`<optgroup label="Saved in this app">${savedWebinars.map(x=>`<option value="${esc(x.id)}">${esc(plain(x.title)||'Untitled webinar')} · ${esc(dateLabel(x.start,x.timezone))}${x.mode==='practice'?' · Test':''}</option>`).join('')}</optgroup>`:''}`;
+  app.insertAdjacentHTML('beforeend',`<dialog class="modal" aria-labelledby="new-webinar-title">
+    <div class="modal-heading"><h2 id="new-webinar-title">${mode==='practice'?'Create a test webinar':'Create a real webinar'}</h2>${button('×','close-modal','quiet','aria-label="Close"')}</div>
+    <p>Choose a layout, then add your content.</p>
+    <form id="new-webinar-form"><input type="hidden" name="mode" value="${mode}">
+      <div class="template-options">${session.templates.map((t,i)=>`<label class="template-option">${templateDiagram(t.id)}<span class="choice-heading"><input type="radio" name="template" value="${t.id}" ${i===0?'checked':''}><strong>${esc(t.name)}</strong></span><span class="help">${esc(t.description)}</span><a href="/examples/${t.id}/" target="_blank" rel="noopener">View example</a></label>`).join('')}</div>
+      <div class="copy-choice">
+        <label class="check-row"><input type="checkbox" name="copyContent"><span>Start with content from a previous webinar</span></label>
+        <div id="previous-choice" hidden>
+          ${archiveError?`<p class="notice-block error" role="alert">${esc(archiveError)}</p>`:''}
+          <label class="field">Choose the webinar to copy<select name="previous">${previousOptions}</select><span class="help">Reuse the layout, copy, speakers and photos. Choose a new date on the next screen.</span></label>
+          <div id="previous-summary" class="notice-block" aria-live="polite" hidden></div>
+        </div>
+      </div>
+      <div class="modal-actions">${button('Cancel','close-modal','quiet')}<button type="submit" class="cyan">Continue</button></div>
+    </form>
+  </dialog>`);
   $('dialog.modal').showModal();
-  $('#new-webinar-form [name=copyContent]').onchange=e=>{$('#previous-choice').hidden=!e.target.checked;if(!e.target.checked)$('#new-webinar-form [name=previous]').value='';};
-  $('#new-webinar-form [name=previous]').onchange=e=>{const value=e.target.value,template=value.startsWith('example:')?value.slice(8):savedWebinars.find(x=>x.id===value)?.template;if(template){const choice=document.querySelector(`#new-webinar-form [name=template][value="${template}"]`);if(choice)choice.checked=true;}};
+  const previous=$('#new-webinar-form [name=previous]'),summary=$('#previous-summary');
+  previous.onchange=()=>{
+    const value=previous.value,source=value.startsWith('archive:')?archive.find(x=>x.number===Number(value.slice(8))):savedWebinars.find(x=>x.id===value);
+    for(const choice of document.querySelectorAll('#new-webinar-form [name=template]')){
+      choice.disabled=!!source;
+      if(source)choice.checked=choice.value===source.template;
+    }
+    summary.hidden=!source;
+    if(!source)return;
+    summary.innerHTML=value.startsWith('archive:')?`<strong>${esc(templateName(source.template))} · ${source.speakerCount} speakers</strong><p>Originally held ${esc(originalDate(source))}. <a href="${esc(source.url)}" target="_blank" rel="noopener">View original page</a></p><p>Add registration questions for your new event. The original webinar stays unchanged.</p>${source.notes.map(n=>`<p>${esc(n)}</p>`).join('')}`:'<p>A new copy will be created. The saved webinar stays unchanged.</p>';
+  };
+  $('#new-webinar-form [name=copyContent]').onchange=e=>{
+    $('#previous-choice').hidden=!e.target.checked;previous.required=e.target.checked;
+    if(!e.target.checked){previous.value='';previous.onchange();}
+  };
   $('#new-webinar-form').onsubmit=e=>{e.preventDefault();return action(async()=>{
-    const data=Object.fromEntries(new FormData(e.target));const created=data.previous&&!data.previous.startsWith('example:')?await api('/api/webinars/'+data.previous+'/clone','POST',{live:data.mode==='live',clearDate:true}):await api('/api/webinars','POST',{mode:data.mode,template:data.template,...(data.previous?{fromExample:data.previous.slice(8)}:{})});
+    const data=Object.fromEntries(new FormData(e.target));
+    if(data.copyContent&&!data.previous)throw new Error('Choose the webinar you want to copy.');
+    const archived=data.previous?.startsWith('archive:');
+    const created=data.previous&&!archived
+      ?await api('/api/webinars/'+data.previous+'/clone','POST',{live:data.mode==='live',clearDate:true})
+      :await api('/api/webinars','POST',{mode:data.mode,template:data.template,...(archived?{fromArchive:Number(data.previous.slice(8))}:{})});
     $('dialog.modal').close();$('dialog.modal').remove();location.hash='webinar/'+created.id+'/brief';
   },e.submitter);};
 }

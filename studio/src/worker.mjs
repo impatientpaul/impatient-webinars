@@ -11,6 +11,7 @@ import {accountSetupInfo,completeAccountSetup,inviteTeamMember} from './account-
 import {googleConnection,configureGoogle,startGoogleConnection,finishGoogleConnection} from './google-connection.mjs';
 import {clientSession,updateProfile} from './studio-account.mjs';
 import {createDraft} from './create-draft.mjs';
+import {listArchive} from './archive.mjs';
 import {productionRoute} from './production-routes.mjs';
 import {settings,managedSettings,setSetting,getWebinar,updateWebinar,artifact,artifacts,newJob,jobResult} from './store.mjs';
 import {validateData,TEMPLATES,DEFAULT_CONSENT} from './domain.mjs';
@@ -27,7 +28,7 @@ import {coreEnvironment} from './image-store.mjs';
 import {enqueue,StudioWorkflow} from './jobs.mjs';
 export {StudioWorkflow};
 const configKeys=['zoomAccount','zoomClient','zoomSecret','zoomHub','githubToken','openaiKey','openaiModel','publicOrigin'];
-const publicAsset=/^\/(brand\/|registration\.js$|template-assets\/)/;
+const publicAsset=/^\/(brand\/|registration\.js$|template-assets\/|archive-assets\/)/;
 const htmlResponse=html=>new Response(html,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'strict-origin-when-cross-origin'}});
 async function work(env,j,task){await jobResult(env,j.id,'running',null,null,5);try{const result=await task();await artifact(env,j.webinar_id,j.type,result);await jobResult(env,j.id,'complete',result);}catch(e){await jobResult(env,j.id,'failed',null,e.message,0);}}
 async function mediaAuth(req,env,id){if(!same(req.headers.get('authorization'),'Bearer '+await mediaToken(env,id)))throw new HttpError(403,'Invalid processing token.');const j=await env.DB.prepare('SELECT * FROM jobs WHERE id=?').bind(id).first();if(!j||!['queued','running'].includes(j.status))throw new HttpError(410,'This processing job has ended.');j.input=JSON.parse(j.input);return j;}
@@ -61,6 +62,7 @@ if(p==='/api/connect/google'&&method==='POST'){const result=await startGoogleCon
 if(p==='/api/team-invites'&&method==='POST'){await limited(env,'invite:'+user.email,20,3600);const result=await inviteTeamMember(env,user,data,origin);await audit(env,user.email,null,'team_member_invited',{email:result.email});return json(result,201);}
 if(p==='/api/connections/check'){const out={};const s=await settings(env);for(const [key,fn]of [['zoom',()=>zoom(env,'/zoom_events/hubs?role_type=host')],['github',()=>github(env,'/repos/impatientpaul/impatient-webinars')],['google',()=>google(env,'https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)')],['openai',async()=>{if(!s.openaiKey){if(env.AI){await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast',{messages:[{role:'user',content:'Reply OK.'}],max_tokens:8});return {available:true};}throw new Error('Not connected');}const r=await safeFetch('https://api.openai.com/v1/models/'+encodeURIComponent(s.openaiModel||'gpt-6.3-astra'),{headers:{authorization:'Bearer '+s.openaiKey}});if(!r.ok)throw new Error('The model or key is unavailable');return {available:true};}]]){try{const value=await fn();out[key]={ok:true,...(key==='zoom'?{hubs:value.hubs}:key==='github'?{write:!!value.permissions?.push}:key==='google'?{email:value.user?.emailAddress}:{} )};}catch(e){out[key]={ok:false,error:e.message};}}return json(out);}
 if(p==='/api/source'&&method==='POST')return json({text:await documentText(env,data.url)});
+if(p==='/api/webinar-archive'&&method==='GET')return json(listArchive());
 if(p==='/api/webinars'){if(method==='GET'){const r=await env.DB.prepare('SELECT id,mode,number,status,data,updated_at,deleted_at FROM webinars WHERE '+(url.searchParams.get('hidden')==='1'?'deleted_at IS NOT NULL':'deleted_at IS NULL')+' ORDER BY updated_at DESC').all();return json(r.results.map(x=>{const d=JSON.parse(x.data);return {...x,title:d.title,template:d.template,start:d.start,timezone:d.timezone,registrationTest:!!d.registrationTest,emailConfirmed:!!d.emailConfirmed,data:undefined};}));}if(method==='POST')return json(await createDraft(env,data,user.email),201);}
 if((m=p.match(/^\/api\/webinars\/([^/]+)(?:\/(.*))?$/))){let w=await getWebinar(env,m[1]);const action=m[2]||'';
 if(action==='production'||action.startsWith('production/'))return productionRoute(req,env,w,action,data,user);

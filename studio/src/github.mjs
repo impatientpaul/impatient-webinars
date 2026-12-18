@@ -63,7 +63,7 @@ export async function pageFiles(env,w,origin,number) {
         if (!object) throw new HttpError(400,'A page image could not be read.');
         response = new Response(object.body,{headers:{'content-type':f.mime}});
       } else {
-        if (!/^\/(template-assets\/|brand\/|registration\.js$)/.test(url.pathname)) throw new HttpError(400,'An unexpected page asset was found.');
+        if (!/^\/(template-assets\/|archive-assets\/|brand\/|registration\.js$)/.test(url.pathname)) throw new HttpError(400,'An unexpected page asset was found.');
         response = await env.ASSETS.fetch(url.href);
       }
     } else {

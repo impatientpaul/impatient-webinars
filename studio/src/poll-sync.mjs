@@ -1,12 +1,12 @@
 import {HttpError,now} from './util.mjs';
 import {zoom,eventPath} from './zoom.mjs';
 import {production,saveProduction,validatePolls} from './production.mjs';
-const same=(actual,p)=>actual.title===p.title&&actual.anonymous===p.anonymous&&actual.poll_type===1&&actual.questions?.length===1&&actual.questions[0].name===p.question&&actual.questions[0].type===p.type&&JSON.stringify(actual.questions[0].answers)===JSON.stringify(p.answers);
+const same=(actual,p)=>actual.title===p.title&&actual.status==='active'&&actual.anonymous===p.anonymous&&actual.poll_type===1&&actual.questions?.length===1&&actual.questions[0].name===p.question&&actual.questions[0].type===p.type&&JSON.stringify(actual.questions[0].answers)===JSON.stringify(p.answers);
 export async function syncPolls(env,w,approved,call=zoom){
  if(!approved)throw new HttpError(400,'Review the polls and tick the confirmation before adding them to Zoom.');
  if(!w.zoom_session_id)throw new HttpError(409,'Set up Zoom and open registration before adding polls.');
  const p=await production(env,w.id),wanted=validatePolls(p.data.polls),path=eventPath(w.zoom_event_id)+'/sessions/'+encodeURIComponent(w.zoom_session_id)+'/polls';
- let before;try{before=await call(env,path);}catch(e){throw new HttpError(502,'Studio can’t access this session’s polls. The Zoom app needs permission to read and update session polls. Your saved questions are safe.');}
+ let before;try{before=await call(env,path);}catch(e){throw new HttpError(502,'The polls couldn’t be read from Zoom. Ask the account administrator to check poll access. Your saved questions are safe.');}
  const existing=before.polls||[],known=p.data.pollSync?.ids||{},prepared=wanted.map(x=>{
   const matching=existing.filter(y=>y.id===known[x.title]||y.title===x.title);
   if(matching.length>1||matching.length===1&&!known[x.title]&&!same(matching[0],x))throw new HttpError(409,'Zoom already has a different poll called “'+x.title+'”. Rename your draft to keep both.');

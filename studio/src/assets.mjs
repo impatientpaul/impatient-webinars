@@ -1,4 +1,5 @@
 import {HttpError, safeFetch} from './util.mjs';
+import {parseHTML} from 'linkedom';
 
 export function publicImageURL(value) {
   let u;
@@ -24,6 +25,16 @@ export async function publicImage(value) {
       continue;
     }
     if (!r.ok) throw new HttpError(400, 'An image failed to load. Replace it before publishing.');
+    if((r.headers.get('content-type')||'').includes('text/html')) {
+      const host=url.hostname.replace(/^www\./,'');
+      if(!['unsplash.com','pexels.com'].includes(host))throw new HttpError(400,'This link opens a web page, not an image. Use an Unsplash or Pexels photo page, a direct image link, or upload a file.');
+      const bytes=await assetBytes(r,1500000),{document}=parseHTML(new TextDecoder().decode(bytes));
+      const value=document.querySelector('meta[property="og:image"]')?.getAttribute('content');
+      if(!value)throw new HttpError(400,'The photo couldn’t be read from that page. Download it and upload the image instead.');
+      const image=publicImageURL(new URL(value,url).href),allowed=host==='unsplash.com'?['images.unsplash.com','plus.unsplash.com']:['images.pexels.com'];
+      if(!allowed.includes(image.hostname))throw new HttpError(400,'The page did not provide a supported photo. Download and upload it instead.');
+      url=image;continue;
+    }
     return r;
   }
   throw new HttpError(400, 'The image link redirects too many times. Upload the image instead.');

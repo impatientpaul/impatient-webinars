@@ -12,9 +12,10 @@ export async function createDraft(env,input,creator){
   const data=input.fromExample?exampleBrief(template):validateData({
     ...input,template,consent:input.consent||DEFAULT_CONSENT,
     speakers:input.speakers?.length?input.speakers:Array.from({length:count},()=>({})),
-    questions:input.questions?.length?input.questions:[{options:[]},{options:[]}],
+    questions:input.questions||[],
     host:input.host||exampleBrief(template).host
   });
+  if(input.fromExample){data.date='';delete data.start;}
   const id=uid(),at=now();
   await env.DB.prepare('INSERT INTO webinars(id,mode,status,data,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?)')
     .bind(id,mode,'draft',JSON.stringify(data),creator,at,at).run();

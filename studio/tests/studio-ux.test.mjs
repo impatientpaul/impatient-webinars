@@ -34,9 +34,9 @@ test('profile edits change only the signed-in user’s name',async()=>{
 
 test('test and real starter choices create isolated, unnumbered drafts without Zoom calls',async()=>{
   const env={DB:database()};for(const mode of ['practice','live'])for(const template of ['panel','fireside','debate']){
-    const d=await createDraft(env,{mode,template,fromExample:template},'owner@example.com');assert.equal(d.mode,mode);assert.equal(d.status,'draft');assert.equal(d.number,null);assert.equal(d.zoom_event_id,null);assert.equal(d.data.template,template);assert.equal(d.data.registrationTest,undefined);assert.equal(d.data.emailConfirmed,undefined);assert.equal(d.data.questions.length,2);assert.ok(Date.parse(d.data.start)>Date.now());
+    const d=await createDraft(env,{mode,template,fromExample:template},'owner@example.com');assert.equal(d.mode,mode);assert.equal(d.status,'draft');assert.equal(d.number,null);assert.equal(d.zoom_event_id,null);assert.equal(d.data.template,template);assert.equal(d.data.registrationTest,undefined);assert.equal(d.data.emailConfirmed,undefined);assert.equal(d.data.questions.length,2);assert.equal(d.data.date,'');assert.equal(d.data.start,undefined);
   }
-  const blank=await createDraft(env,{mode:'live',template:'fireside'},'owner@example.com');assert.equal(blank.data.speakers.length,2);assert.equal(blank.data.questions.length,2);assert.equal(blank.data.title,'');assert.ok(blank.data.host.image);
+  const blank=await createDraft(env,{mode:'live',template:'fireside'},'owner@example.com');assert.equal(blank.data.speakers.length,2);assert.equal(blank.data.questions.length,0);assert.equal(blank.data.title,'');assert.ok(blank.data.host.image);
   await assert.rejects(()=>createDraft(env,{mode:'published'},'owner@example.com'),e=>e.status===400);assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM publication_reservations').first()).n,0);env.DB.sqlite.close();
 });
 
@@ -45,7 +45,7 @@ test('saved-webinar status tells users the next useful step',()=>{
   assert.equal(progressFor({mode:'live',status:'registration-ready',registrationTest:true,emailConfirmed:true}).label,'Ready to publish');assert.equal(progressFor({mode:'live',status:'published'}).label,'Published');assert.equal(progressFor({status:'draft'}).step,'brief');
 });
 
-test('homepage first sign-in opens the template chooser and creates a sample test draft',async()=>{
+test('homepage first sign-in opens the template chooser and creates an empty test draft',async()=>{
   const env=await userDB(),{window,document}=parseHTML(readFileSync(new URL('../public/index.html',import.meta.url),'utf8'));
   let signedIn=false,hash='',created;
   const original={};for(const key of ['window','document','location','history','fetch','FormData'])original[key]=globalThis[key];
@@ -75,11 +75,11 @@ test('homepage first sign-in opens the template chooser and creates a sample tes
     document.querySelector('[data-action=start][data-mode=practice]').click();await new Promise(r=>setImmediate(r));
     assert.equal(document.querySelectorAll('.template-option').length,3);assert.ok(document.querySelector('dialog[open]'));
     const form=document.querySelector('#new-webinar-form');await form.onsubmit({preventDefault(){},target:form});await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
-    assert.equal(created.mode,'practice');assert.equal(created.number,null);assert.equal(document.querySelector('#step-body h2').textContent,'Webinar details');assert.equal(document.querySelectorAll('.steps button').length,4);
+    assert.equal(created.data.title,'');assert.equal(created.data.questions.length,0);assert.ok(!document.querySelector('#app').textContent.includes('Would you sign off'));assert.equal(created.mode,'practice');assert.equal(created.number,null);assert.equal(document.querySelector('#step-body h2').textContent,'Webinar details');assert.equal(document.querySelectorAll('.steps button').length,5);
     assert.ok(!document.querySelector('#notice').textContent.includes('undefined'));assert.equal(document.querySelector('dialog'),null);
     document.querySelector('[data-step=design]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.templates .template').length,3);assert.ok(!document.querySelector('.template-change').hasAttribute('open'));assert.equal(document.querySelector('#step-body h2').textContent,'Speakers and images');
     document.querySelector('[data-step=registration]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelector('#step-body h2').textContent,'Registration form');
-    document.querySelector('[data-step=publish]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.check-step').length,5);assert.ok(document.querySelector('[data-action=activate]').disabled);assert.ok(document.querySelector('[data-action=publish-practice]').disabled);
+    document.querySelector('[data-step=publish]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.check-step').length,2);assert.ok(document.querySelector('[data-action=prepare-zoom]'));assert.equal(document.querySelector('[data-action=automatic-test]'),null);assert.ok(document.querySelector('[data-action=publish-practice]').disabled);
     document.querySelector('[data-stage=prepare]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.steps button').length,3);assert.equal(document.querySelector('#step-body h2').textContent,'Draft the agenda');
     const notes=document.querySelector('[data-production=prepNotes]');notes.value='Ask about patient access.';notes.dispatchEvent(new window.Event('input'));document.querySelector('[data-step=prep-final]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal((await production(env,created.id)).data.prepNotes,'Ask about patient access.');assert.equal(document.querySelector('#step-body h2').textContent,'Final session pack');
     document.querySelector('[data-stage=after]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelector('#step-body h2').textContent,'Report and follow-up');assert.equal((await production(env,created.id)).revision,1,'Navigation without edits must not invalidate a running draft job');assert.ok(!document.querySelector('#app').textContent.includes('Video editing'));

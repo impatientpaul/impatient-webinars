@@ -1,10 +1,14 @@
+import {materialBlocks,materialsPreview} from './materials.mjs';
+import {eventFolder,writeMaterialDoc} from './google-materials.mjs';
+import {writeDeck} from './google-deck.mjs';
+import {webinarLock} from './lifecycle.mjs';
 import {HttpError,json,seal,unseal,esc,plain,audit,hash} from './util.mjs';
-import {production,saveProduction,productionInput,documentHTML,presentationSlides} from './production.mjs';
+import {production,saveProduction,productionInput} from './production.mjs';
 import {sampleAudience,importAudience,analyseAudience,audienceCSV} from './audience.mjs';
 import {syncPolls} from './poll-sync.mjs';
 import {newJob,settings} from './store.mjs';
 import {enqueue} from './jobs.mjs';
-import {createDoc,createSlides} from './google.mjs';
+import {createDoc} from './google.mjs';
 export const publicProduction=p=>({...p,data:{...p.data,encryptedSource:undefined,sourceLoaded:!!p.data.encryptedSource}});
 export async function productionRoute(req,env,w,action,input,user){
  const method=req.method,url=new URL(req.url),p=await production(env,w.id);
@@ -28,20 +32,20 @@ export async function productionRoute(req,env,w,action,input,user){
   const source=await unseal(p.data.encryptedSource,env.SETTINGS_KEY),{rows}=analyseAudience(source,w.data),segment=url.searchParams.get('segment')||'all';
   return new Response(audienceCSV(rows,w.data,segment),{headers:{'content-type':'text/csv; charset=utf-8','content-disposition':`attachment; filename="webinar-${segment}.csv"`,'cache-control':'private, no-store'}});
  }
- if(action==='production/materials'&&method==='GET')return new Response(documentHTML(w,p.data,{slides:url.searchParams.get('format')==='slides'}),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'private, no-store'}});
- if(action==='production/google-export'&&method==='POST'){
-  const pack=p.data.finalPack||p.data.draftPack;if(!pack)throw new HttpError(400,'Create the session pack first.');
-  const s=await settings(env);if(!s.googleRefresh)throw new HttpError(409,'Google export isn’t connected yet. Use the document and slide previews for now.');
-  const fingerprint=await hash(JSON.stringify({pack,polls:p.data.polls||[]}));
-  if(p.data.googleFiles?.fingerprint===fingerprint&&p.data.googleFiles.doc&&p.data.googleFiles.slides)return json(p.data.googleFiles);
-  const content=pack.agenda.map(a=>`${a.minutes} minutes · ${a.section}\n${a.lead}\n${a.purpose}`).join('\n\n')+'\n\nFacilitator’s guide\n'+pack.facilitatorGuide+'\n\nDiscussion questions\n'+pack.questions.join('\n')+'\n\nDecisions to confirm\n'+pack.issues.join('\n')+'\n\nPolls\n'+(p.data.polls||[]).map(x=>x.title+'\n'+x.question+'\n'+x.answers.join('\n')+'\n'+x.cue).join('\n\n');
-  const partial=p.data.googleFiles?.fingerprint===fingerprint?p.data.googleFiles:{};
-  const doc=partial.doc||await createDoc(env,plain(w.data.title)+' — session pack',content);
-  await saveProduction(env,w.id,{googleFiles:{...partial,doc,fingerprint}});
-  const slideList=presentationSlides(pack,p.data.polls||[]);
-  const slides=partial.slides||await createSlides(env,plain(w.data.title),slideList);
-  await saveProduction(env,w.id,{googleFiles:{doc,slides,fingerprint}});return json({doc,slides});
+ if(action==='production/materials'&&method==='GET'){
+  const kind=['agenda','facilitator','polls'].includes(url.searchParams.get('kind'))?url.searchParams.get('kind'):'agenda';
+  return new Response(materialsPreview(w,p.data,kind),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'private, no-store'}});
  }
+ if(action==='production/google-export'&&method==='POST')return webinarLock(env,w.id,async()=>{
+  const pack=p.data.finalPack||p.data.draftPack;if(!pack)throw new HttpError(400,'Draft the agenda first.');
+  const s=await settings(env);if(!s.googleRefresh)throw new HttpError(409,'The team’s Google connection needs to be set up before files can be saved to Drive. The document previews are available here meanwhile.');
+  const fingerprint=await hash(JSON.stringify({pack,polls:p.data.polls||[],brief:w.data,stats:p.data.sourceSummary}));
+  if(p.data.googleFiles?.fingerprint===fingerprint)return json(p.data.googleFiles);
+  const parent=await eventFolder(env,w,p.data),files={...(p.data.googleFiles||{}),folderId:parent,folder:'https://drive.google.com/drive/folders/'+parent};
+  const persist=()=>saveProduction(env,w.id,{googleFiles:files});await persist();
+  for(const kind of ['agenda','facilitator','polls']){const result=await writeMaterialDoc(env,w,p.data,kind,parent,files[kind+'Id'],async id=>{files[kind+'Id']=id;await persist();});files[kind]=result.url;await persist();}
+  const deck=await writeDeck(env,w,p.data,parent,url.origin,files.slidesId,async id=>{files.slidesId=id;await persist();});files.slides=deck.url;files.fingerprint=fingerprint;await persist();return json(files);
+ });
  if(action==='production/report'&&method==='GET'){
   const r=p.data.report;if(!r)throw new HttpError(404,'Create the report first.');
   const body=`<h1>${esc(plain(w.data.title))}</h1>${r.stats.sample?'<p><strong>Fictional sample report. For testing only.</strong></p>':''}<p>${r.provisional?'Provisional: no discussion notes or transcript supplied.':''}</p><h2>Results</h2><p>${r.stats.unique_registration_emails} unique registrants · ${r.stats.webinar_session_attendance.attended} attended · ${r.stats.webinar_session_attendance.absent} did not attend · ${r.stats.webinar_session_attendance.unknown} unknown</p><p>${esc(r.summary)}</p><ul>${r.findings.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul><h2>Definitions and limitations</h2><ul>${[...r.stats.definitions,...r.stats.issues,...r.issues].map(x=>'<li>'+esc(x)+'</li>').join('')}</ul>`;

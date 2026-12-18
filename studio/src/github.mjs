@@ -175,11 +175,18 @@ export async function practiceFile(env,webinarId,filename='index.html') {
   const publication=JSON.parse(row.data);
   const file=publication.files.find(x=>x.path===publication.folder+'/'+filename);
   if(!file || filename.startsWith('.')) throw new HttpError(404,'Practice file not found.');
+  // Repair the one corrupt portrait in existing practice snapshots as well as new pages.
+  if(file.sha==='f45747f0d81c445c131c43e6639b83343b936a5e'){
+    const fixed=await env.ASSETS.fetch('https://studio.invalid/template-assets/fireside/assets/erin-enhanced.jpg');
+    if(fixed.ok)return new Response(fixed.body,{headers:{'content-type':'image/jpeg','cache-control':'private, max-age=300','x-content-type-options':'nosniff'}});
+  }
   const blob=await github(env,repo+'/git/blobs/'+file.sha);
   if(blob.encoding!=='base64') throw new HttpError(502,'The practice file could not be read.');
   const type={html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'text/javascript; charset=utf-8',
     ttf:'font/ttf',txt:'text/plain; charset=utf-8',png:'image/png',jpg:'image/jpeg',webp:'image/webp',gif:'image/gif',ico:'image/x-icon'}[filename.split('.').pop()];
-  return new Response(unb64(blob.content.replace(/\s/g,'')),{headers:{
+  let bytes=unb64(blob.content.replace(/\s/g,''));
+  if(filename==='index.html')bytes=new TextEncoder().encode(new TextDecoder().decode(bytes).replace('</head>','<style>.registration-form.studio-success-panel{padding:clamp(28px,5vw,72px)!important;justify-content:flex-start;gap:24px}.studio-success-panel h2{margin-top:0}</style></head>'));
+  return new Response(bytes,{headers:{
     'content-type':type||'application/octet-stream','cache-control':filename==='index.html'?'private, no-store':'private, max-age=300',
     'x-content-type-options':'nosniff','referrer-policy':'strict-origin-when-cross-origin'}});
 }

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {database,webinar,brief} from './helpers.mjs';
-import {production,saveProduction,productionInput,validatePolls,validatePack,documentHTML,presentationSlides} from '../src/production.mjs';
+import {materialsPreview} from '../src/materials.mjs';
+import {production,saveProduction,productionInput,validatePolls,validatePack,presentationSlides} from '../src/production.mjs';
 import {parseCSV,importAudience,sampleAudience,fromZoom,analyseAudience,audienceCSV} from '../src/audience.mjs';
 import {syncPolls} from '../src/poll-sync.mjs';
 import {ask} from '../src/ai.mjs';
@@ -12,6 +13,7 @@ const definition={...brief,questions:brief.questions.map((x,i)=>({...x,field:'q'
 const pack={title:brief.title,agenda:[{minutes:5,section:'Welcome',lead:'Host',purpose:'Set the question'},{minutes:45,section:'Discussion',lead:'Speakers',purpose:'Explore the evidence'},{minutes:10,section:'Audience Q&A',lead:'Host',purpose:'Answer questions'}],slides:[{title:'Welcome',body:['What evidence changes a decision?'],notes:'Introduce the panel.'}],facilitatorGuide:'Welcome. Introduce the panel. Allow ten minutes for Q&A.',questions:['What changes a decision?'],polls:[],issues:['Confirm speaker order.']};
 const wirePack={...pack,facilitatorGuide:{openingScript:'Welcome to our discussion on evidence needs. We will explore how market changes affect commercial decisions and what leaders can do about them.',speakerIntroductions:'Our two speakers bring experience from pharmaceutical commercial leadership and evidence development. Please introduce yourselves.',sectionHandovers:'Let’s begin with the evidence behind a decision. Then we will consider how the organisation can respond when the market changes.',audienceQuestionCues:'We now have time for your questions. Please use the Q&A box and tell us which part of the discussion prompted your question.',closingScript:'Thank you to our speakers and to everyone who joined the discussion. That brings today’s session to a close.',producerChecklist:['Check speaker audio.'],runningLate:'If discussion runs late, shorten the next follow-up question and keep the agreed audience question time. Give the host a two-minute cue before the close.'}};
 const poll={title:'Opening vote',question:'Which way are you leaning?',answers:['For','Against','Unsure'],anonymous:true,type:'single',cue:'Before opening statements'};
+const suggestedPolls={polls:Array.from({length:6},(_,i)=>({title:i===5?'Next steps':'Poll '+(i+1),question:i===5?'What will you do next?':'Question '+(i+1)+'?',answers:['Act now','Consider later','Not sure'],cue:i===5?'Before closing':'Discussion'})),issues:[]};
 const wire=(p,id)=>({id,title:p.title,anonymous:p.anonymous,poll_type:1,status:'active',questions:[{name:p.question,type:p.type,answers:p.answers,answer_required:true}]});
 
 test('production drafts preserve partial input, reject stale saves and never accept client-generated statistics',async()=>{
@@ -73,7 +75,7 @@ test('drafting rejects malformed responses and validates exact agenda timings',a
 });
 
 test('generated preparation is saved without changing the landing page or invoking Zoom',async()=>{
- const env={DB:database(),AI:{run:async()=>({response:wirePack})}},w=await webinar(env,definition);await saveProduction(env,w.id,{prepNotes:'Focus on the changing evidence.'});
+ const env={DB:database(),AI:{run:async(_model,input)=>({response:input.response_format.json_schema.properties.polls?.minItems===5?suggestedPolls:wirePack})}},w=await webinar(env,definition);await saveProduction(env,w.id,{prepNotes:'Focus on the changing evidence.'});
  await runProduction(env,w,'prep-draft');assert.equal((await production(env,w.id)).data.draftPack.totalMinutes,60);
  assert.equal(JSON.parse((await env.DB.prepare('SELECT data FROM webinars WHERE id=?').bind(w.id).first()).data).title,definition.title);
  await assert.rejects(()=>runProduction(env,w,'prep-final'),e=>e.status===400);env.DB.sqlite.close();
@@ -87,14 +89,13 @@ test('report drafting receives aggregates, not attendee names, addresses or cons
  const p=await production(env,w.id);assert.equal(p.data.report.provisional,true);assert.equal(p.data.report.stats.sample,true);env.DB.sqlite.close();
 });
 
-test('guide and slides escape source text and include the current poll wording',()=>{
- const html=documentHTML({data:definition},{draftPack:{...pack,facilitatorGuide:'<script>bad()</script>'},polls:[poll]});assert.ok(!html.includes('<script>'));assert.ok(html.includes('&lt;script&gt;'));assert.ok(html.includes(poll.question));
- const slides=documentHTML({data:definition},{draftPack:pack,polls:[poll]},{slides:true});assert.ok(slides.includes('Before opening statements'));assert.ok(slides.includes('Show / hide speaker notes'));
+test('guide preview escapes source text and includes current poll wording',()=>{
+ const html=materialsPreview({data:definition},{draftPack:{...pack,guideParts:null,facilitatorGuide:'<script>bad()</script>'},polls:[poll]},'facilitator');assert.ok(!html.includes('<script>'));assert.ok(html.includes('&lt;script&gt;'));assert.ok(html.includes(poll.question));
 });
 
 test('incorrect agenda arithmetic gets one automatic correction before anything is saved',async()=>{
  let calls=0;const env={DB:database(),AI:{run:async(_model,input)=>{calls++;if(calls===1)return {response:{...wirePack,agenda:[...pack.agenda,{minutes:5,section:'Extra close',lead:'Host',purpose:'Close'}]}};assert.ok(input.messages[1].content.includes('65 minutes'));return {response:wirePack};}}},w=await webinar(env,definition);
- await runProduction(env,w,'prep-draft');assert.equal(calls,2);assert.equal((await production(env,w.id)).data.draftPack.totalMinutes,60);env.DB.sqlite.close();
+ await saveProduction(env,w.id,{polls:[poll]});await runProduction(env,w,'prep-draft');assert.equal(calls,2);assert.equal((await production(env,w.id)).data.draftPack.totalMinutes,60);env.DB.sqlite.close();
 });
 
 test('fictional reporting source can load in a test webinar but never in a real webinar',async()=>{
@@ -103,9 +104,9 @@ test('fictional reporting source can load in a test webinar but never in a real 
 });
 
 test('empty suggested polls are repaired once rather than accepted as a completed job',async()=>{
- let calls=0;const generated={polls:[{...poll,cue:'Opening'},{...poll,title:'Closing vote',cue:'Closing'}].map(({title,question,answers,cue})=>({title,question,answers,cue})),issues:[]};
+ let calls=0;const generated=suggestedPolls;
  const env={DB:database(),AI:{run:async()=>({response:++calls===1?{polls:[],issues:[]}:generated})}},w=await webinar(env,definition);
- await runProduction(env,w,'poll-draft');assert.equal(calls,2);assert.equal((await production(env,w.id)).data.polls.length,2);env.DB.sqlite.close();
+ await runProduction(env,w,'poll-draft');assert.equal(calls,2);assert.equal((await production(env,w.id)).data.polls.length,6);env.DB.sqlite.close();
 });
 
 
@@ -113,4 +114,10 @@ test('approved polls replace placeholders and appear at their launch cues, befor
  const example={...pack,slides:[{title:'Introduction',body:[]},{title:'Evidence discussion',body:[]},{title:'Audience poll: old question',body:[]},{title:'Final remarks',body:[]}]};
  const result=presentationSlides(example,[{...poll,cue:'After introduction'},{...poll,title:'Closing vote',question:'Closing question?',cue:'Before final remarks'}]);
  assert.deepEqual(result.map(x=>x.title),['Introduction',poll.question,'Evidence discussion','Closing question?','Final remarks']);
+});
+
+test('an inactive poll is never marked verified after upload',async()=>{
+ const env={DB:database()},w={...await webinar(env,definition),zoom_session_id:'session'};await saveProduction(env,w.id,{polls:[poll]});let saved=[];
+ const call=async(_e,_p,method,data)=>{if(method==='PUT')saved=data.polls.map(x=>({...x,id:'owned-poll',status:'inactive'}));return {polls:structuredClone(saved)};};
+ await assert.rejects(()=>syncPolls(env,w,true,call),e=>e.status===502);assert.notEqual((await production(env,w.id)).data.pollSync.state,'verified');env.DB.sqlite.close();
 });

@@ -6,10 +6,10 @@ export async function createEventOnce(env, webinarId, request, create) {
   const claimed=await env.DB.prepare('INSERT OR IGNORE INTO zoom_creation VALUES (?,?,?,?,?,?)').bind(webinarId,fingerprint,'creating',null,at,at).run();
   if (!claimed.meta.changes) {
     const existing=await env.DB.prepare('SELECT * FROM zoom_creation WHERE webinar_id=?').bind(webinarId).first();
-    if(existing.request_hash!==fingerprint)throw new HttpError(409,'Zoom setup has already started with different event details. Keep this draft unchanged until the existing event has been checked.');
+    if(existing.request_hash!==fingerprint&&existing.status!=='rejected')throw new HttpError(409,'Zoom setup has already started with different event details. Keep this draft unchanged until the existing event has been checked.');
     if(existing.event_id)return existing.event_id;
     if(existing.status!=='rejected')throw new HttpError(409,'Zoom event creation is still being checked. Studio won’t create a second event. Ask the administrator to check the Zoom hub.');
-    const retry=await env.DB.prepare('UPDATE zoom_creation SET status=?,updated_at=? WHERE webinar_id=? AND status=?').bind('creating',now(),webinarId,'rejected').run();
+    const retry=await env.DB.prepare('UPDATE zoom_creation SET status=?,request_hash=?,updated_at=? WHERE webinar_id=? AND status=?').bind('creating',fingerprint,now(),webinarId,'rejected').run();
     if(!retry.meta.changes)throw new HttpError(409,'Zoom setup is already running.');
   }
   try {

@@ -3,10 +3,12 @@ import {production,saveProduction,validatePack,validatePolls} from './production
 import {generate} from './ai.mjs';
 import {reports} from './zoom.mjs';
 import {fromZoom,analyseAudience,sampleAudience} from './audience.mjs';
+import {researchSpeakerBios} from './speaker-bios.mjs';
 export async function runProduction(env,w,type,input={}){
  const p=await production(env,w.id);let patch,result;
  if(type==='prep-draft'||type==='prep-final'){
   const final=type==='prep-final';if(final&&!p.data.finalNotes?.trim())throw new HttpError(400,'Add the prep-call notes before creating the final pack.');
+  const researched=await researchSpeakerBios(env,w);w={...w,data:{...w.data,speakers:w.data.speakers.map(s=>({...s,bio:researched.bios[s.name]?.text||s.bio||''}))}};
   const transcript=[p.data.prepNotes,final?p.data.finalNotes:'',final&&p.data.draftPack?'Earlier draft:\n'+JSON.stringify({agenda:p.data.draftPack.agenda,questions:p.data.draftPack.questions,slides:p.data.draftPack.slides}):''].filter(Boolean).join('\n\n');
   let generated=await generate(env,w,'prep',{final,transcript}),pack;
   try{pack=validatePack(generated,w.data.duration);}catch(error){
@@ -15,7 +17,9 @@ export async function runProduction(env,w,type,input={}){
    generated=await generate(env,w,'prep',{final,transcript,correction:'Your previous agenda totalled '+received+' minutes, but this event is '+w.data.duration+' minutes. Use the full duration exactly. Check the arithmetic. Keep introductions and closing short and put the remaining minutes into discussion. Update every timing in the guide to match. Previous agenda: '+JSON.stringify(generated.agenda)});
    pack=validatePack(generated,w.data.duration);
   }
-  patch={[final?'finalPack':'draftPack']:{...pack,created_at:now()}};result={stage:final?'final':'draft',totalMinutes:pack.totalMinutes,issues:pack.issues};
+  pack.issues=[...pack.issues,...researched.issues];patch={speakerBios:researched.bios,[final?'finalPack':'draftPack']:{...pack,created_at:now()}};
+  if(!p.data.polls?.length||final){const suggested=await generate(env,w,'poll-draft',{notes:JSON.stringify({agenda:pack.agenda,currentPolls:p.data.polls||[],prepCall:final?p.data.finalNotes:'',instructions:final?'Preserve the existing questions unless the call explicitly changes them; incorporate agreed poll changes.':'Use the approved topic and agenda.'})});patch.polls=validatePolls(suggested.polls.map(x=>({...x,anonymous:true})));patch.pollIssues=suggested.issues;}
+  result={stage:final?'final':'draft',totalMinutes:pack.totalMinutes,issues:pack.issues};
  }else if(type==='poll-draft'){
   const pack=p.data.finalPack||p.data.draftPack,generated=await generate(env,w,'poll-draft',{notes:[p.data.pollNotes,p.data.finalNotes,pack?JSON.stringify({agenda:pack.agenda,polls:pack.polls}):''].filter(Boolean).join('\n')});
   const polls=validatePolls(generated.polls.map(x=>({...x,anonymous:true})));patch={polls,pollIssues:generated.issues};result={count:polls.length,issues:generated.issues};

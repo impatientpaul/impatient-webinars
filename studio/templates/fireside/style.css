@@ -210,7 +210,7 @@ em {
   padding-top: 24px;
   border-top: 1px solid #444;
 }
-.host img { width: 86px; height: 86px; object-fit: cover; filter: grayscale(1); }
+.host>.crop-frame { width: 86px; height: 86px; object-fit: cover; filter: grayscale(1); }
 .host-label { color: #aaa; font-size: 13px; margin-bottom: 4px; }
 .host h2 { font-size: 21px; line-height: 1.15; }
 .host div > p:last-child { margin-top: 3px; color: #d0d0d0; font-size: 14px; }
@@ -324,7 +324,7 @@ em {
   .guest-details h2 { font-size: 36px; }
   .guest-details p { margin-top: 10px; font-size: 18px; }
   .host { margin-top: 44px; padding-top: 24px; }
-  .host img { width: 70px; height: 70px; }
+  .host>.crop-frame { width: 70px; height: 70px; }
 
   .editorial-grid { display: block; }
   .argument { padding-block: 62px 67px; }
@@ -501,3 +501,5 @@ em {
   .registration-success { padding: 74px 24px; }
   .registration-success h3 { font-size: 48px; }
 }
+
+.host>.crop-frame{overflow:hidden;flex-shrink:0}.host>.crop-frame>img{width:100%;height:100%;object-fit:cover;filter:grayscale(1)}

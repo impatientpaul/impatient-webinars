@@ -3,9 +3,10 @@ import {validateData} from './domain.mjs';
 import {getWebinar} from './store.mjs';
 
 // A live copy owns its images and never inherits registration or Zoom identifiers.
-export async function cloneWebinar(env, source, {live = false, actor}) {
+export async function cloneWebinar(env, source, {live = false, actor, clearDate = false}) {
   const id = uid();
   const copy = validateData(source.data);
+  if(clearDate){copy.date='';delete copy.start;}
   const replacements = new Map();
   const created = [];
   const slots = [[copy, 'hero'], [copy, 'divider'], [copy.host, 'image'], ...copy.speakers.map(s => [s, 'image'])];

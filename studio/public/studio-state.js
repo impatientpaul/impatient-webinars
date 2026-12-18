@@ -1,4 +1,4 @@
-export const steps=[['brief','Webinar details'],['design','Speakers & images'],['registration','Registration form'],['publish','Test & publish'],['prep-draft','Draft agenda'],['prep-final','Final session pack'],['polls','Live polls'],['report','Report & follow-up']];
+export const steps=[['brief','Webinar details'],['design','Speakers & images'],['registration','Registration form'],['publish','Test & publish'],['tracking','Partner links'],['prep-draft','Draft agenda'],['prep-final','Final session pack'],['polls','Live polls'],['report','Report & follow-up']];
 export const stages=[['landing','Landing page'],['prepare','Prepare the session'],['after','After the webinar']];
 export const stageFor=step=>['prep-draft','prep-final','polls'].includes(step)?'prepare':step==='report'?'after':'landing';
 export const stageSteps=stage=>steps.filter(([key])=>stageFor(key)===stage);

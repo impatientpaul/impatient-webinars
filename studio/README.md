@@ -122,7 +122,9 @@ A deployed Cloudflare Workflow trial on 17 December 2026 generated the draft and
 
 Migration `0005_production.sql` adds versioned production state. Notes are validated separately from generated outputs; the client cannot replace report statistics or encrypted source data. Imported audience data is encrypted with `SETTINGS_KEY`. AI report requests receive aggregate results, not attendee names, email addresses or individual consent records. All report totals, missing-data labels and audience CSVs are calculated in code. Discussion notes remain organiser-supplied evidence.
 
-Live poll publishing needs `zoom_events:read:list_session_polls:admin` and `zoom_events:update:session_poll:admin`. Zoom report imports need `zoom_events:read:event_registration:admin` and `zoom_events:read:event_attendance:admin`. These additional scopes still need live read/write acceptance checks on a disposable event. Live poll response imports are not complete; reports explicitly omit unavailable poll findings.
+Live poll publishing uses `zoom_events:read:list_session_polls:admin` and `zoom_events:update:session_poll:admin`. Both were explicitly approved by the owner and saved on the activated Impatient Webinar Studio Zoom app on 18 December 2026. They are persistent app permissions, not per-session or per-webinar approvals. Upload and exact readback of six polls passed on the isolated panel practice event. Reuse these permissions for future webinars; do not remove them during cleanup.
+
+Zoom report imports need `zoom_events:read:event_registration:admin` and `zoom_events:read:event_attendance:admin`. The report scopes still need verification and live acceptance checks. Live poll response imports are not complete; reports explicitly omit unavailable poll findings.
 
 58 automated checks currently cover the core flow, template selection, saved notes across stages, exact agenda duration, HTML escaping, incomplete drafts, optimistic locking, poll reconciliation without duplicate writes, consent/attendance uncertainty, CSV formula escaping and aggregate-only AI report inputs.
 

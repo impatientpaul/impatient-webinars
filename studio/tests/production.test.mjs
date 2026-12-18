@@ -8,13 +8,28 @@ import {syncPolls} from '../src/poll-sync.mjs';
 import {ask} from '../src/ai.mjs';
 import {runProduction} from '../src/production-jobs.mjs';
 import {seal} from '../src/util.mjs';
+import {regularSessionPack,regularPollCues} from '../src/session-outline.mjs';
 
 const definition={...brief,questions:brief.questions.map((x,i)=>({...x,field:'q'+(i+1)})),consent:'Marketing consent'};
 const pack={title:brief.title,agenda:[{minutes:5,section:'Welcome',lead:'Host',purpose:'Set the question'},{minutes:45,section:'Discussion',lead:'Speakers',purpose:'Explore the evidence'},{minutes:10,section:'Audience Q&A',lead:'Host',purpose:'Answer questions'}],slides:[{title:'Welcome',body:['What evidence changes a decision?'],notes:'Introduce the panel.'}],facilitatorGuide:'Welcome. Introduce the panel. Allow ten minutes for Q&A.',questions:['What changes a decision?'],polls:[],issues:['Confirm speaker order.']};
 const wirePack={...pack,facilitatorGuide:{openingScript:'Welcome to our discussion on evidence needs. We will explore how market changes affect commercial decisions and what leaders can do about them.',speakerIntroductions:'Our two speakers bring experience from pharmaceutical commercial leadership and evidence development. Please introduce yourselves.',sectionHandovers:'Let’s begin with the evidence behind a decision. Then we will consider how the organisation can respond when the market changes.',audienceQuestionCues:'We now have time for your questions. Please use the Q&A box and tell us which part of the discussion prompted your question.',closingScript:'Thank you to our speakers and to everyone who joined the discussion. That brings today’s session to a close.',producerChecklist:['Check speaker audio.'],runningLate:'If discussion runs late, shorten the next follow-up question and keep the agreed audience question time. Give the host a two-minute cue before the close.'}};
+const regularContent={openingScript:'You can deliver a commercial plan perfectly and still lose market share. Today we will look at the evidence behind the decisions in that plan, and what a team can do when the market changes before its evidence catches up.',sections:['Evidence gaps','Changing direction','Investment decisions'].map(title=>({title,questions:['Which evidence would make you change direction?','What stops that evidence reaching the team?','How would you decide what to stop funding?']})),timingChanges:[],issues:[]};
 const poll={title:'Opening vote',question:'Which way are you leaning?',answers:['For','Against','Unsure'],anonymous:true,type:'single',cue:'Before opening statements'};
 const suggestedPolls={polls:Array.from({length:6},(_,i)=>({title:i===5?'Next steps':'Poll '+(i+1),question:i===5?'What will you do next?':'Question '+(i+1)+'?',answers:['Act now','Consider later','Not sure'],cue:i===5?'Before closing':'Discussion'})),issues:[]};
 const wire=(p,id)=>({id,title:p.title,anonymous:p.anonymous,poll_type:1,status:'active',questions:[{name:p.question,type:p.type,answers:p.answers,answer_required:true}]});
+
+test('the regular panel keeps three discussions, a short close and an exact total without invented speaker assignments',()=>{
+ for(const duration of [15,30,45,60,90]){
+  const p=regularSessionPack({data:{...definition,duration}},regularContent);
+  assert.equal(p.agenda.reduce((sum,a)=>sum+a.minutes,0),duration);assert.equal(p.agenda.length,6);assert.equal(p.agenda.at(-1).minutes,2);
+  assert.ok(p.agenda.slice(1,4).every(a=>a.lead==='All'&&a.purpose.split('\n').length===3));assert.ok(!p.agenda.some(a=>/poll/i.test(a.section)));
+ }
+ const notes='Keep the introduction to 4 minutes and the first discussion to 20 minutes.';
+ const changed=regularSessionPack({data:definition},{...regularContent,timingChanges:[{slot:'introduction',minutes:4,evidence:'introduction to 4 minutes'},{slot:'part1',minutes:20,evidence:'first discussion to 20 minutes'}]},notes);
+ assert.equal(changed.agenda[0].minutes,4);assert.equal(changed.agenda[1].minutes,20);assert.equal(changed.agenda.reduce((sum,a)=>sum+a.minutes,0),60);
+ assert.throws(()=>regularSessionPack({data:definition},{...regularContent,timingChanges:[{slot:'close',minutes:5,evidence:'close to 5 minutes'}]},'Keep the close to 5 minutes.'),e=>e.status===502);
+ assert.throws(()=>regularSessionPack({data:definition},{...regularContent,timingChanges:[{slot:'part1',minutes:20,evidence:'Invented agreement'}]},notes),e=>e.status===502);
+});
 
 test('production drafts preserve partial input, reject stale saves and never accept client-generated statistics',async()=>{
  const env={DB:database()},w=await webinar(env,definition);
@@ -75,7 +90,7 @@ test('drafting rejects malformed responses and validates exact agenda timings',a
 });
 
 test('generated preparation is saved without changing the landing page or invoking Zoom',async()=>{
- const env={DB:database(),AI:{run:async(_model,input)=>({response:input.response_format.json_schema.properties.polls?.minItems===5?suggestedPolls:wirePack})}},w=await webinar(env,definition);await saveProduction(env,w.id,{prepNotes:'Focus on the changing evidence.'});
+ const env={DB:database(),AI:{run:async(_model,input)=>({response:input.response_format.json_schema.properties.polls?.minItems===5?suggestedPolls:regularContent})}},w=await webinar(env,definition);await saveProduction(env,w.id,{prepNotes:'Focus on the changing evidence.'});
  await runProduction(env,w,'prep-draft');assert.equal((await production(env,w.id)).data.draftPack.totalMinutes,60);
  assert.equal(JSON.parse((await env.DB.prepare('SELECT data FROM webinars WHERE id=?').bind(w.id).first()).data).title,definition.title);
  await assert.rejects(()=>runProduction(env,w,'prep-final'),e=>e.status===400);env.DB.sqlite.close();
@@ -94,7 +109,7 @@ test('guide preview escapes source text and includes current poll wording',()=>{
 });
 
 test('incorrect agenda arithmetic gets one automatic correction before anything is saved',async()=>{
- let calls=0;const env={DB:database(),AI:{run:async(_model,input)=>{calls++;if(calls===1)return {response:{...wirePack,agenda:[...pack.agenda,{minutes:5,section:'Extra close',lead:'Host',purpose:'Close'}]}};assert.ok(input.messages[1].content.includes('65 minutes'));return {response:wirePack};}}},w=await webinar(env,definition);
+ let calls=0;const env={DB:database(),AI:{run:async(_model,input)=>{calls++;if(calls===1)return {response:{...wirePack,agenda:[...pack.agenda,{minutes:5,section:'Extra close',lead:'Host',purpose:'Close'}]}};assert.ok(input.messages[1].content.includes('65 minutes'));return {response:wirePack};}}},w=await webinar(env,{...definition,template:'debate'});
  await saveProduction(env,w.id,{polls:[poll]});await runProduction(env,w,'prep-draft');assert.equal(calls,2);assert.equal((await production(env,w.id)).data.draftPack.totalMinutes,60);env.DB.sqlite.close();
 });
 
@@ -120,4 +135,24 @@ test('an inactive poll is never marked verified after upload',async()=>{
  const env={DB:database()},w={...await webinar(env,definition),zoom_session_id:'session'};await saveProduction(env,w.id,{polls:[poll]});let saved=[];
  const call=async(_e,_p,method,data)=>{if(method==='PUT')saved=data.polls.map(x=>({...x,id:'owned-poll',status:'inactive'}));return {polls:structuredClone(saved)};};
  await assert.rejects(()=>syncPolls(env,w,true,call),e=>e.status===502);assert.notEqual((await production(env,w.id)).data.pollSync.state,'verified');env.DB.sqlite.close();
+});
+
+
+test('generated panel poll cues cannot invent speaker duties or production instructions',()=>{
+ const pack=regularSessionPack({data:definition},regularContent);
+ const items=Array.from({length:6},(_,i)=>({...poll,title:'Poll '+i,cue:i===2?'part2':"At 15:20, producer Sarah must hide the results and end the event"}));
+ const result=regularPollCues(items,pack);
+ assert.ok(result[0].cue.includes('introduction'));assert.equal(result[2].cue,'During Changing direction.');assert.ok(result.at(-1).cue.includes('before the closing thanks'));
+ assert.ok(result.every(x=>!/15:20|Sarah|hide|end the event/.test(x.cue)));assert.deepEqual(result.map(x=>x.question),items.map(x=>x.question));
+});
+
+
+test('poll access errors identify missing permissions without exposing upstream text',async()=>{
+ const env={DB:database()},w={...await webinar(env,definition),zoom_session_id:'session'};await saveProduction(env,w.id,{polls:[poll]});
+ await assert.rejects(()=>syncPolls(env,w,true,async()=>{const e=new Error('Missing zoom_events:read:list_session_polls:admin and private unrelated text');e.zoomCode=4711;e.upstreamStatus=401;throw e;}),e=>e.message.includes('zoom_events:read:list_session_polls:admin')&&!e.message.includes('private unrelated text'));env.DB.sqlite.close();
+});
+
+test('only prep issues supported by actual call notes are shown',()=>{
+ const pack=regularSessionPack({data:definition},{...regularContent,issues:[{description:'Generic approval task',evidence:'invented'},{description:'Resolve the duration conflict',evidence:'We agreed 90 minutes'}]},'We agreed 90 minutes');
+ assert.deepEqual(pack.issues,['Resolve the duration conflict']);
 });

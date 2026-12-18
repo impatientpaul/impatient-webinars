@@ -6,7 +6,12 @@ export async function syncPolls(env,w,approved,call=zoom){
  if(!approved)throw new HttpError(400,'Review the polls and tick the confirmation before adding them to Zoom.');
  if(!w.zoom_session_id)throw new HttpError(409,'Set up Zoom and open registration before adding polls.');
  const p=await production(env,w.id),wanted=validatePolls(p.data.polls),path=eventPath(w.zoom_event_id)+'/sessions/'+encodeURIComponent(w.zoom_session_id)+'/polls';
- let before;try{before=await call(env,path);}catch(e){throw new HttpError(502,'The polls couldn’t be read from Zoom. Ask the account administrator to check poll access. Your saved questions are safe.');}
+ let before;try{before=await call(env,path);}catch(e){
+  const scopes=[...new Set(String(e.message||'').match(/\bzoom_events:[a-z_:]+/g)||[])];
+  const code=/^\d{1,10}$/.test(String(e.zoomCode))?String(e.zoomCode):'unknown';
+  const status=Number.isInteger(e.upstreamStatus)?e.upstreamStatus:'unknown';
+  throw new HttpError(502,(scopes.length?'The Zoom connection is missing permission to read polls. Ask the account administrator to enable '+scopes.join(' or ')+'.':'The polls couldn’t be read from Zoom (HTTP '+status+', code '+code+').')+' Your saved questions are safe.');
+ }
  const existing=before.polls||[],known=p.data.pollSync?.ids||{},prepared=wanted.map(x=>{
   const matching=existing.filter(y=>y.id===known[x.title]||y.title===x.title);
   if(matching.length>1||matching.length===1&&!known[x.title]&&!same(matching[0],x))throw new HttpError(409,'Zoom already has a different poll called “'+x.title+'”. Rename your draft to keep both.');

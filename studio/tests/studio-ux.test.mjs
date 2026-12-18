@@ -48,7 +48,7 @@ test('saved-webinar status tells users the next useful step',()=>{
 test('homepage first sign-in opens the template chooser and creates an empty test draft',async()=>{
   const env=await userDB(),{window,document}=parseHTML(readFileSync(new URL('../public/index.html',import.meta.url),'utf8'));
   let signedIn=false,hash='',created;
-  const original={};for(const key of ['window','document','location','history','fetch','FormData'])original[key]=globalThis[key];
+  const original={};for(const key of ['window','document','location','history','fetch','FormData','Image'])original[key]=globalThis[key];
   window.HTMLElement.prototype.showModal=function(){this.setAttribute('open','');};window.HTMLElement.prototype.close=function(){this.removeAttribute('open');};window.scrollTo=()=>{};
   const location={pathname:'/',search:'',origin:'https://studio.example.com',reload(){},get hash(){return hash;},set hash(value){hash=value.startsWith('#')?value:'#'+value;setImmediate(()=>window.dispatchEvent(new window.Event('hashchange')));}};
   const history={replaceState(_a,_b,value){hash=value.includes('#')?value.slice(value.indexOf('#')):'';}};
@@ -61,23 +61,34 @@ test('homepage first sign-in opens the template chooser and creates an empty tes
     else if(path==='/api/webinars')result=[];
     else if(path==='/api/webinars/'+created?.id){if(init.method==='PATCH')created.data=validateData(JSON.parse(init.body).data);result={...created,artifacts:[],jobs:[],files:[]};}
     else if(path==='/api/webinars/'+created?.id+'/production'){result=init.method==='PATCH'?await saveProduction(env,created.id,productionInput(JSON.parse(init.body).data),JSON.parse(init.body).revision):await production(env,created.id);}
+    else if(path==='/api/webinars/'+created?.id+'/image-import')result={url:'/api/files/imported-image'};
     else if(path==='/api/settings')result={managed:[],configured:{},zoomHub:'',openaiModel:''};
     else if(path==='/api/profile')result={user:await updateProfile(env,actor,JSON.parse(init.body))};
     else throw new Error('Unexpected request '+path);
     return Response.json(result);
   };
-  Object.assign(globalThis,{window,document,location,history,fetch:fetchMock,FormData:FormDataMock});
+  class ImageMock{naturalWidth=640;naturalHeight=480;async decode(){}}
+  Object.assign(globalThis,{window,document,location,history,fetch:fetchMock,FormData:FormDataMock,Image:ImageMock});
   try{
     await import('../public/studio.js?first-sign-in-test');
+    document.querySelector('#notice').hidden=false;document.querySelector('#notice').textContent='Earlier sign-in error';
     document.querySelector('[name=email]').value=actor.email;document.querySelector('[name=password]').value='synthetic password';
     const login=document.querySelector('#login-form');await login.onsubmit({preventDefault(){},target:login});
     assert.equal(document.querySelector('h1').textContent,'Your webinars');assert.ok(document.querySelector('#saved-title'));assert.ok(!document.querySelector('#app').textContent.includes('Your next conversation'));
+    assert.equal(document.querySelector('#notice').hidden,true,'A successful sign-in clears an earlier error');
     document.querySelector('[data-action=start][data-mode=practice]').click();await new Promise(r=>setImmediate(r));
     assert.equal(document.querySelectorAll('.template-option').length,3);assert.ok(document.querySelector('dialog[open]'));
     const form=document.querySelector('#new-webinar-form');await form.onsubmit({preventDefault(){},target:form});await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
     assert.equal(created.data.title,'');assert.equal(created.data.questions.length,0);assert.ok(!document.querySelector('#app').textContent.includes('Would you sign off'));assert.equal(created.mode,'practice');assert.equal(created.number,null);assert.equal(document.querySelector('#step-body h2').textContent,'Webinar details');assert.equal(document.querySelectorAll('.steps button').length,5);
     assert.ok(!document.querySelector('#notice').textContent.includes('undefined'));assert.equal(document.querySelector('dialog'),null);
     document.querySelector('[data-step=design]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.templates .template').length,3);assert.ok(!document.querySelector('.template-change').hasAttribute('open'));assert.equal(document.querySelector('#step-body h2').textContent,'Speakers and images');
+    const heroLink=document.querySelector('[data-image-link="hero"]'),speakerLink=document.querySelector('[data-image-link="speakers.0.image"]');
+    heroLink.value='https://example.com/main.jpg';speakerLink.value='https://example.com/speaker.jpg';
+    for(const link of [heroLink,speakerLink])link.dispatchEvent(new window.Event('input'));
+    document.querySelector('[data-action="image-import"][data-key="hero"]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+    assert.equal(created.data.hero,'/api/files/imported-image');
+    assert.equal(document.querySelector('[data-image-link="hero"]').value,'');
+    assert.equal(document.querySelector('[data-image-link="speakers.0.image"]').value,'https://example.com/speaker.jpg','Loading one image must not erase the other pending links');
     document.querySelector('[data-step=registration]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelector('#step-body h2').textContent,'Registration form');
     document.querySelector('[data-step=publish]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.check-step').length,2);assert.ok(document.querySelector('[data-action=prepare-zoom]'));assert.equal(document.querySelector('[data-action=automatic-test]'),null);assert.ok(document.querySelector('[data-action=publish-practice]').disabled);
     document.querySelector('[data-stage=prepare]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.steps button').length,3);assert.equal(document.querySelector('#step-body h2').textContent,'Draft the agenda');

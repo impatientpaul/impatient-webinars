@@ -4,6 +4,7 @@ import {generate} from './ai.mjs';
 import {reports} from './zoom.mjs';
 import {fromZoom,analyseAudience,sampleAudience} from './audience.mjs';
 import {researchSpeakerBios} from './speaker-bios.mjs';
+import {regularPollCues} from './session-outline.mjs';
 export async function runProduction(env,w,type,input={}){
  const p=await production(env,w.id);let patch,result;
  if(type==='prep-draft'||type==='prep-final'){
@@ -18,11 +19,11 @@ export async function runProduction(env,w,type,input={}){
    pack=validatePack(generated,w.data.duration);
   }
   pack.issues=[...pack.issues,...researched.issues];patch={speakerBios:researched.bios,[final?'finalPack':'draftPack']:{...pack,created_at:now()}};
-  if(!p.data.polls?.length||final){const suggested=await generate(env,w,'poll-draft',{notes:JSON.stringify({agenda:pack.agenda,currentPolls:p.data.polls||[],prepCall:final?p.data.finalNotes:'',instructions:final?'Preserve the existing questions unless the call explicitly changes them; incorporate agreed poll changes.':'Use the approved topic and agenda.'})});patch.polls=validatePolls(suggested.polls.map(x=>({...x,anonymous:true})));patch.pollIssues=suggested.issues;}
+  if(!p.data.polls?.length||final){const suggested=await generate(env,w,'poll-draft',{notes:JSON.stringify({agenda:pack.agenda,currentPolls:p.data.polls||[],prepCall:final?p.data.finalNotes:'',instructions:final?'Preserve the existing question and answer wording unless the call explicitly changes them; incorporate agreed poll changes. Always recalculate launch cues against the current agenda.':'Use the approved topic and agenda.'})});const items=w.data.template==='debate'?suggested.polls:regularPollCues(suggested.polls,pack);patch.polls=validatePolls(items.map(x=>({...x,anonymous:true})));patch.pollIssues=suggested.issues;}
   result={stage:final?'final':'draft',totalMinutes:pack.totalMinutes,issues:pack.issues};
  }else if(type==='poll-draft'){
   const pack=p.data.finalPack||p.data.draftPack,generated=await generate(env,w,'poll-draft',{notes:[p.data.pollNotes,p.data.finalNotes,pack?JSON.stringify({agenda:pack.agenda,polls:pack.polls}):''].filter(Boolean).join('\n')});
-  const polls=validatePolls(generated.polls.map(x=>({...x,anonymous:true})));patch={polls,pollIssues:generated.issues};result={count:polls.length,issues:generated.issues};
+  const items=w.data.template==='debate'?generated.polls:regularPollCues(generated.polls,pack),polls=validatePolls(items.map(x=>({...x,anonymous:true})));patch={polls,pollIssues:generated.issues};result={count:polls.length,issues:generated.issues};
  }else if(type==='audience-load'){
   if(input.source==='sample'&&w.mode!=='practice')throw new HttpError(400,'Sample results are only available in test webinars.');
   const source=input.source==='sample'?sampleAudience(w.data):fromZoom(await reports(env,w),w),{stats}=analyseAudience(source,w.data);

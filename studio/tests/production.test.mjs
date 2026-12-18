@@ -93,7 +93,7 @@ test('generated preparation is saved without changing the landing page or invoki
  const env={DB:database(),AI:{run:async(_model,input)=>({response:input.response_format.json_schema.properties.polls?.minItems===5?suggestedPolls:regularContent})}},w=await webinar(env,definition);await saveProduction(env,w.id,{prepNotes:'Focus on the changing evidence.'});
  await runProduction(env,w,'prep-draft');assert.equal((await production(env,w.id)).data.draftPack.totalMinutes,60);
  assert.equal(JSON.parse((await env.DB.prepare('SELECT data FROM webinars WHERE id=?').bind(w.id).first()).data).title,definition.title);
- await assert.rejects(()=>runProduction(env,w,'prep-final'),e=>e.status===400);env.DB.sqlite.close();
+ await runProduction(env,w,'prep-final');assert.equal((await production(env,w.id)).data.finalPack.totalMinutes,60);env.DB.sqlite.close();
 });
 
 test('report drafting receives aggregates, not attendee names, addresses or consent records',async()=>{

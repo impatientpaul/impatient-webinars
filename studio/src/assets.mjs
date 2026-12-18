@@ -33,6 +33,10 @@ export async function publicImage(value) {
       if(!value)throw new HttpError(400,'The photo couldn’t be read from that page. Download it and upload the image instead.');
       const image=publicImageURL(new URL(value,url).href),allowed=host==='unsplash.com'?['images.unsplash.com','plus.unsplash.com']:['images.pexels.com'];
       if(!allowed.includes(image.hostname))throw new HttpError(400,'The page did not provide a supported photo. Download and upload it instead.');
+      if(image.hostname==='plus.unsplash.com')throw new HttpError(400,'This is an Unsplash+ photo. Download the licensed image from your Unsplash+ account, then upload it here. Free Unsplash photo-page links can be imported directly.');
+      // A fixed image format avoids AVIF negotiation, which cannot be validated here.
+      image.searchParams.set('fm','jpg');image.searchParams.delete('auto');
+      if(host==='unsplash.com'){for(const k of ['mark','mark-w','mark-align','mark-pad','blend','blend-w','blend-mode','blend-alpha','h','crop'])image.searchParams.delete(k);image.searchParams.set('w','2000');image.searchParams.set('fit','max');image.searchParams.set('q','85');}
       url=image;continue;
     }
     return r;

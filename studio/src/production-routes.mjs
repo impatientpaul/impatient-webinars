@@ -17,9 +17,8 @@ export async function productionRoute(req,env,w,action,input,user){
  if(action==='production'&&method==='PATCH')return json(publicProduction(await saveProduction(env,w.id,productionInput(input.data||{}),input.revision)));
  if(action==='production/run'&&method==='POST'){
   if(!['prep-draft','prep-final','poll-draft','audience-load','event-report'].includes(input.type))throw new HttpError(400,'Choose a production stage.');
-  if(input.type==='prep-final'&&!p.data.finalNotes?.trim())throw new HttpError(400,'Add your prep-call notes first.');
   if(input.source==='sample'&&w.mode!=='practice')throw new HttpError(400,'Sample data is only available in test webinars.');
-  const j=await newJob(env,w.id,input.type,{source:['zoom','sample'].includes(input.source)?input.source:'saved'});await enqueue(env,j);await audit(env,user.email,w.id,'production_started',{stage:input.type});return json(j,202);
+  const j=await newJob(env,w.id,input.type,{source:['zoom','sample'].includes(input.source)?input.source:'saved',actor:user.email});await enqueue(env,j);await audit(env,user.email,w.id,'production_started',{stage:input.type});return json(j,202);
  }
  if(action==='production/import'&&method==='POST'){
   if(input.sample&&w.mode!=='practice')throw new HttpError(400,'Sample data is only available in test webinars.');
@@ -35,18 +34,19 @@ export async function productionRoute(req,env,w,action,input,user){
  }
  if(action==='production/materials'&&method==='GET'){
   const kind=['agenda','facilitator'].includes(url.searchParams.get('kind'))?url.searchParams.get('kind'):'agenda';
-  return new Response(materialsPreview(w,p.data,kind),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'private, no-store'}});
+  return new Response(materialsPreview(w,url.searchParams.get('stage')==='draft'?{...p.data,finalPack:null}:p.data,kind),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'private, no-store'}});
  }
  if(action==='production/google-export'&&method==='POST')return webinarLock(env,w.id,async()=>{
-  const pack=p.data.finalPack||p.data.draftPack;if(!pack)throw new HttpError(400,'Draft the agenda first.');
-  const s=await settings(env);if(!s.googleRefresh)throw new HttpError(409,'The team’s Google connection needs to be set up before files can be saved to Drive. The document previews are available here meanwhile.');
-  const fingerprint=await hash(JSON.stringify({templateVersion:DOCUMENT_TEMPLATE_VERSION,pack,polls:p.data.polls||[],brief:w.data,stats:p.data.sourceSummary}));
+  const agendaOnly=input.scope==='agenda',pack=agendaOnly?p.data.draftPack:(p.data.finalPack||p.data.draftPack);const materialData=agendaOnly?{...p.data,finalPack:null}:p.data;if(!pack)throw new HttpError(400,'Draft the agenda first.');
+  const s=await settings(env);if(!s.googleRefresh&&!s['googleRefresh:'+user.email])throw new HttpError(409,'The team’s Google connection needs to be set up before files can be saved to Drive. The document previews are available here meanwhile.');
+  const fingerprint=await hash(JSON.stringify({scope:agendaOnly?'agenda':'pack',templateVersion:DOCUMENT_TEMPLATE_VERSION,pack,polls:p.data.polls||[],brief:w.data,stats:p.data.sourceSummary}));
   if(p.data.googleFiles?.fingerprint===fingerprint)return json(p.data.googleFiles);
   const parent=await eventFolder(env,w,p.data),files={...(p.data.googleFiles||{}),folderId:parent,folder:'https://drive.google.com/drive/folders/'+parent};
   const persist=()=>saveProduction(env,w.id,{googleFiles:files});await persist();
   files.versions={...(files.versions||{})};
-  for(const kind of ['agenda','facilitator']){const current=(files.versions[kind]||files.templateVersion)===DOCUMENT_TEMPLATE_VERSION;const result=await writeMaterialDoc(env,w,p.data,kind,parent,current?files[kind+'Id']:undefined,async id=>{files[kind+'Id']=id;files.versions[kind]=DOCUMENT_TEMPLATE_VERSION;await persist();});files[kind]=result.url;files.versions[kind]=DOCUMENT_TEMPLATE_VERSION;await persist();}
+  for(const kind of (agendaOnly?['agenda']:['agenda','facilitator'])){const current=(files.versions[kind]||files.templateVersion)===DOCUMENT_TEMPLATE_VERSION;const result=await writeMaterialDoc(env,w,materialData,kind,parent,current?files[kind+'Id']:undefined,async id=>{files[kind+'Id']=id;files.versions[kind]=DOCUMENT_TEMPLATE_VERSION;await persist();});files[kind]=result.url;files.versions[kind]=DOCUMENT_TEMPLATE_VERSION;await persist();}
   delete files.polls;delete files.pollsId;files.templateVersion=DOCUMENT_TEMPLATE_VERSION;
+  if(agendaOnly){files.fingerprint=fingerprint;await persist();return json(files);}
   const deck=await writeDeck(env,w,p.data,parent,url.origin,files.slidesId,async id=>{files.slidesId=id;await persist();});files.slides=deck.url;files.fingerprint=fingerprint;await persist();return json(files);
  });
  if(action==='production/report'&&method==='GET'){

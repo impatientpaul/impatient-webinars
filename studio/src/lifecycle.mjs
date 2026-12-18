@@ -15,7 +15,7 @@ export async function webinarLock(env,id,fn){
 export async function editWebinar(env,id,raw,revision,who){return webinarLock(env,id,async()=>{
  const w=await getWebinar(env,id);if(w.deleted_at)throw new HttpError(410,'This webinar has been removed.');
  if(revision!==undefined&&revision!==w.revision)throw new HttpError(409,'This webinar changed in another tab. Reload before saving.');
- const previous=validateData(w.data),next=validateData(raw);if(JSON.stringify(previous)===JSON.stringify(next))return w;
+ const previous=validateData(w.data),next=validateData(raw);if(w.zoom_event_id&&next.registrationMode!==previous.registrationMode)throw new HttpError(409,'This webinar already has a Zoom event. Create a new draft to use a different registration platform.');if(JSON.stringify(previous)===JSON.stringify(next))return w;
  const changedRegistration=registrationDefinition(previous)!==registrationDefinition(next);
  const eventChanged=['title','tagline','date','timezone','duration'].some(k=>previous[k]!==next[k]);
  if(w.zoom_event_id&&(changedRegistration||eventChanged)){
@@ -32,8 +32,8 @@ export async function editWebinar(env,id,raw,revision,who){return webinarLock(en
    wanted.custom_questions.push(...external);await zoom(env,path+'/questions','PUT',questionPayload(wanted));if(!questionsMatch(wanted,await zoom(env,path+'/questions')))throw new HttpError(502,'The saved registration questions couldn’t be verified. Save again to recheck the same event.');
   }
  }
- const meta=Object.fromEntries(['webinarId','registrationTest','emailConfirmed','testRegistration'].filter(k=>w.data[k]!==undefined).map(k=>[k,w.data[k]]));
- if(changedRegistration){delete meta.registrationTest;delete meta.emailConfirmed;}
+ const meta=Object.fromEntries(['webinarId','registrationTest','emailConfirmed','testRegistration','externalChecked'].filter(k=>w.data[k]!==undefined).map(k=>[k,w.data[k]]));
+ if(previous.registrationUrl!==next.registrationUrl||eventChanged||previous.registrationMode!==next.registrationMode)delete meta.externalChecked;if(changedRegistration){delete meta.registrationTest;delete meta.emailConfirmed;}
  w.data={...next,...meta};const saved=await updateWebinar(env,w);await audit(env,who,id,'webinar_edited',{event_updated:!!w.zoom_event_id&&eventChanged,questions_updated:!!w.zoom_event_id&&changedRegistration});return saved;
 });}
 export async function removeWebinar(env,id,input,who){return webinarLock(env,id,async()=>{
@@ -41,7 +41,8 @@ export async function removeWebinar(env,id,input,who){return webinarLock(env,id,
  const active=await env.DB.prepare("SELECT id FROM jobs WHERE webinar_id=? AND status IN ('queued','running') LIMIT 1").bind(id).first();if(active)throw new HttpError(409,'Wait for the current task to finish before deleting this webinar.');
  if(input.deleteZoom&&w.zoom_event_id){
   const owned=await env.DB.prepare('SELECT event_id FROM zoom_creation WHERE webinar_id=?').bind(id).first();if(owned?.event_id!==w.zoom_event_id)throw new HttpError(409,'This Zoom event wasn’t created here. It hasn’t been deleted.');
-  try{await zoom(env,eventPath(w.zoom_event_id),'DELETE');}catch(e){if(e.upstreamStatus!==404)throw e;}
+  let exists=true;try{await zoom(env,eventPath(w.zoom_event_id));}catch(e){if(e.upstreamStatus===404)exists=false;else throw e;}
+  try{if(exists)await zoom(env,eventPath(w.zoom_event_id),'DELETE');}catch(e){if(/does not contain scopes|invalid scope/i.test(e.message))throw new HttpError(403,'Zoom has not granted permission to delete events. Your webinar is still saved here. Enable event deletion on the Impatient Webinar Studio Zoom app, or hide this item and manage it later from Hidden webinars.');if(e.upstreamStatus!==404)throw e;}
   try{await zoom(env,eventPath(w.zoom_event_id));throw new HttpError(409,'Zoom still lists the event. Nothing has been removed from your saved list.');}catch(e){if(e.upstreamStatus!==404)throw e;}
  }
  await env.DB.prepare('UPDATE webinars SET deleted_at=?,status=CASE WHEN ? THEN ? ELSE status END,revision=revision+1 WHERE id=?').bind(now(),input.deleteZoom?1:0,'closed',id).run();
@@ -71,3 +72,5 @@ export async function removeTestRegistration(env,id,user){return webinarLock(env
  try{const ticket=await zoom(env,path);if(!['cancelled','canceled','deleted'].includes(String(ticket.status).toLowerCase()))throw new HttpError(409,'Zoom hasn’t confirmed removal yet. Please check again shortly.');}catch(e){if(e.upstreamStatus!==404)throw e;}
  await env.DB.prepare('DELETE FROM registrations WHERE id=? AND webinar_id=? AND ticket_id=?').bind(row.id,w.id,test.ticketId).run();w.data.testRegistration={...test,removed:now()};await updateWebinar(env,w);await audit(env,user.email,id,'test_registration_removed',{registration_id:row.id});return {removed:true};
 });}
+
+export async function restoreWebinar(env,id,who){await env.DB.prepare('UPDATE webinars SET deleted_at=NULL,revision=revision+1 WHERE id=?').bind(id).run();await audit(env,who,id,'webinar_restored');return getWebinar(env,id);}

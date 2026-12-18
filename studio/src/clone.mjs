@@ -9,7 +9,7 @@ export async function cloneWebinar(env, source, {live = false, actor, clearDate 
   if(clearDate){copy.date='';delete copy.start;}
   const replacements = new Map();
   const created = [];
-  const slots = [[copy, 'hero'], [copy, 'divider'], [copy.host, 'image'], ...copy.speakers.map(s => [s, 'image'])];
+  const slots = [[copy, 'hero'], [copy, 'sponsorLogo'], [copy, 'divider'], [copy.host, 'image'], ...copy.speakers.map(s => [s, 'image'])];
   try {
     for (const [object, field] of slots) {
       const value = object[field];

@@ -1,3 +1,4 @@
+import {publicationReady} from './external-registration.mjs';
 import {HttpError,safeFetch,parseJson,hash,now,audit,b64,unb64} from './util.mjs';
 import {settings} from './store.mjs';
 import {render} from './render.mjs';
@@ -105,9 +106,10 @@ export async function checkFolderOwnership(env,treeSha,number,webinarId) {
 
 export async function publish(env,w,origin,who) {
   if (w.mode!=='live') throw new HttpError(400,'Practice pages never use webinar numbers.');
-  if (!w.data.registrationTest) throw new HttpError(409,'Complete and verify a test registration first.');
-  if (!w.data.emailConfirmed) throw new HttpError(409,'Confirm the tester received their Zoom email first.');
-  if (!['registration-ready','published'].includes(w.status)) throw new HttpError(409,'Open registration and finish testing before publishing.');
+  await publicationReady(w);
+  if (w.data.registrationMode!=='external'&&!w.data.registrationTest) throw new HttpError(409,'Complete and verify a test registration first.');
+  if (w.data.registrationMode!=='external'&&!w.data.emailConfirmed) throw new HttpError(409,'Confirm the tester received their Zoom email first.');
+  if (w.data.registrationMode!=='external'&&!['registration-ready','published'].includes(w.status)) throw new HttpError(409,'Open registration and finish testing before publishing.');
   const number = w.number||await reserveNumber(env,w);
   const files = await pageFiles(env,w,origin,number);
   const tree = [];
@@ -136,7 +138,8 @@ export async function publish(env,w,origin,who) {
 // It exercises the real GitHub credential without changing main or the sequence.
 export async function publishPractice(env,w,origin,who) {
   if (w.mode!=='practice') throw new HttpError(400,'Only a practice webinar can use this destination.');
-  if (!w.data.registrationTest || !w.data.emailConfirmed || w.status!=='practice-ready')
+  await publicationReady(w);
+  if (w.data.registrationMode!=='external'&&(!w.data.registrationTest || !w.data.emailConfirmed || w.status!=='practice-ready'))
     throw new HttpError(409,'Verify your test registration and confirm its joining email first.');
   if (!/^[a-z0-9-]+$/.test(w.id)) throw new HttpError(400,'Invalid practice webinar.');
   const folder='practice/'+w.id, branch='studio-practice-'+w.id;

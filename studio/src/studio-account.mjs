@@ -3,10 +3,10 @@ import {settings} from './store.mjs';
 import {TEMPLATES} from './domain.mjs';
 
 export async function clientSession(env,user){
-  const s=user?await settings(env):{};
+  const s=user?await settings(env):{};if(user&&s['googleRefresh:'+user.email])s.googleRefresh=s['googleRefresh:'+user.email];
   return {user,setup:!(await env.DB.prepare('SELECT email FROM users LIMIT 1').first()),templates:TEMPLATES,
     features:{copySuggestions:!!user&&!!(s.openaiKey||env.AI),documentImport:!!(s.googleClient&&s.googleSecret&&s.googleRefresh),
-      trackingSheets:!!s.googleRefresh,googleExport:!!(s.googleClient&&s.googleSecret&&s.googleRefresh),zoom:!!(s.zoomAccount&&s.zoomClient&&s.zoomSecret&&s.zoomHub),publishing:!!s.githubToken}};
+      googleConnect:!!(s.googleClient&&s.googleSecret),trackingSheets:!!s.googleRefresh,googleExport:!!(s.googleClient&&s.googleSecret&&s.googleRefresh),zoom:!!(s.zoomAccount&&s.zoomClient&&s.zoomSecret&&s.zoomHub),publishing:!!s.githubToken}};
 }
 
 export async function updateProfile(env,user,input){

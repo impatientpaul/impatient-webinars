@@ -8,7 +8,7 @@ import {regularPollCues} from './session-outline.mjs';
 export async function runProduction(env,w,type,input={}){
  const p=await production(env,w.id);let patch,result;
  if(type==='prep-draft'||type==='prep-final'){
-  const final=type==='prep-final';if(final&&!p.data.finalNotes?.trim())throw new HttpError(400,'Add the prep-call notes before creating the final pack.');
+  const final=type==='prep-final';
   const researched=await researchSpeakerBios(env,w);w={...w,data:{...w.data,speakers:w.data.speakers.map(s=>({...s,bio:researched.bios[s.name]?.text||s.bio||''}))}};
   const transcript=[p.data.prepNotes,final?p.data.finalNotes:'',final&&p.data.draftPack?'Earlier draft:\n'+JSON.stringify({agenda:p.data.draftPack.agenda,questions:p.data.draftPack.questions,slides:p.data.draftPack.slides}):''].filter(Boolean).join('\n\n');
   let generated=await generate(env,w,'prep',{final,transcript}),pack;

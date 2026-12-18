@@ -1,0 +1,28 @@
+# Cloudflare settings for the webinar router. Deployed automatically by
+# .github/workflows/webinar-worker.yml — nobody needs to run this by hand.
+# The CLOUDFLARE_API_TOKEN repository secret expires on 17 December 2027; renew it before then.
+#
+# Zoom credentials are Cloudflare secrets, set once in the Cloudflare dashboard
+# (Workers & Pages > worker > Settings > Variables and Secrets), never in this repository:
+#   ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET
+
+name = "impatient-webinar-router"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+account_id = "5e53485339acc250891671a4349d8895"
+workers_dev = false
+routes = [{ pattern = "www.impatient.health/webinars/*", zone_name = "impatient.health" }]
+kv_namespaces = [{ binding = "WEBINAR_ROUTES", id = "d9faf47216a04ac2a413c22920b9d800" }]
+# Keep the secrets set in the dashboard when deploying.
+keep_vars = true
+
+[observability]
+enabled = true
+
+# Rehearsal copy with no public route. It only accepts registrations for test-<name> pages.
+[env.staging]
+name = "impatient-webinar-router-staging"
+workers_dev = true
+routes = []
+kv_namespaces = [{ binding = "WEBINAR_ROUTES", id = "d9faf47216a04ac2a413c22920b9d800" }]
+vars = { ONLY_TEST_PAGES = "1" }

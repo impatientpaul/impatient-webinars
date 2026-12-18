@@ -13,3 +13,8 @@ export function cropLimit(width,height,hero=false){
 export function copyTopics(copy){
  return String(copy||'').split('\n').filter(x=>/^\s*[-•]\s+/.test(x)).map(x=>x.replace(/^\s*[-•]\s+/,'').trim()).slice(0,6);
 }
+
+export function previewGeometry(container,mobile=false){
+ const width=mobile?390:1366,height=mobile?780:900,available=Math.max(0,Number(container)||0),scale=Math.min(1,available/width);
+ return {width,height,scale,left:Math.max(0,(available-width*scale)/2),visibleHeight:height*scale};
+}

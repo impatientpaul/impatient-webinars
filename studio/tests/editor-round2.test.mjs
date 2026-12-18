@@ -10,7 +10,7 @@ import {editWebinar,removeWebinar,restoreWebinar} from '../src/lifecycle.mjs';
 import {documentText} from '../src/google.mjs';
 import {publicImage} from '../src/assets.mjs';
 import {render} from '../src/render.mjs';
-import {zoneLabel,cropLimit,copyTopics} from '../public/editor-helpers.js';
+import {zoneLabel,cropLimit,copyTopics,previewGeometry} from '../public/editor-helpers.js';
 import {hasRatingScale} from '../src/question-guidance.mjs';
 import {preparationView,reportView} from '../public/production-ui.js';
 
@@ -66,7 +66,15 @@ test('time-zone labels use the event season; crop limits protect low-resolution 
 test('question guidance rejects generic rating scales without rejecting nuanced choices',()=>{assert.equal(hasRatingScale([{options:['Very confident','Somewhat confident','Neutral','Very unconfident']}]),true);assert.equal(hasRatingScale([{options:['Payer evidence gaps','Fragmented market signals','A new competitor','No agreed owner']}]),false);});
 
 test('agenda-only exports are distinct from final preparation, with Zoom results as the primary report action',()=>{
- const w={id:'test',mode:'practice',data:validateData(brief),jobs:[]},pack={created_at:'2026-12-18T12:00:00Z',totalMinutes:60,agenda:[],questions:[],issues:[]};const draft=preparationView('prep-draft',{draftPack:pack},w,{googleExport:true});assert.ok(draft.includes('Draft the agenda document'));assert.ok(draft.includes('data-scope="agenda"'));assert.ok(!draft.includes('Preview facilitator'));
+ const w={id:'test',mode:'practice',data:validateData(brief),jobs:[]},pack={created_at:'2026-12-18T12:00:00Z',totalMinutes:60,agenda:[],questions:[],issues:[]};const draft=preparationView('prep-draft',{draftPack:pack},w,{googleExport:true});assert.ok(draft.includes('Create the agenda to share with speakers'));assert.ok(!draft.includes('<h2>Draft the agenda document'));assert.ok(draft.includes('data-scope="agenda"'));assert.ok(!draft.includes('Preview facilitator'));
  const final=preparationView('prep-final',{},w,{});assert.ok(final.includes('The final pack contains'));assert.ok(final.includes('optional'));
  const report=reportView({},w);assert.ok(report.indexOf('Retrieve results from Zoom')<report.indexOf('<details>'));
+});
+
+test('image host failures explain the fallback without discarding an existing photo',async()=>{
+ const original=globalThis.fetch;globalThis.fetch=async()=>new Response('',{status:403});try{await assert.rejects(()=>publicImage('https://unsplash.com/photos/example'),e=>e.message.includes('Unsplash')&&e.message.includes('HTTP 403')&&e.message.includes('previous image'));}finally{globalThis.fetch=original;}
+});
+test('laptop preview keeps a real laptop viewport when scaled into a narrow editor',()=>{
+ const laptop=previewGeometry(800),mobile=previewGeometry(800,true),narrow=previewGeometry(320,true);
+ assert.equal(laptop.width,1366);assert.equal(laptop.scale,800/1366);assert.equal(mobile.width,390);assert.equal(mobile.scale,1);assert.equal(mobile.left,205);assert.equal(narrow.scale,320/390);
 });

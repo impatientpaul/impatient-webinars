@@ -48,7 +48,7 @@ test('saved-webinar status tells users the next useful step',()=>{
 test('homepage first sign-in opens the template chooser and creates an empty test draft',async()=>{
   const env=await userDB(),{window,document}=parseHTML(readFileSync(new URL('../public/index.html',import.meta.url),'utf8'));
   let signedIn=false,hash='',created;
-  const original={};for(const key of ['window','document','location','history','fetch','FormData','Image'])original[key]=globalThis[key];
+  const original={};for(const key of ['window','document','location','history','fetch','FormData','Image','ResizeObserver'])original[key]=globalThis[key];
   window.HTMLElement.prototype.showModal=function(){this.setAttribute('open','');};window.HTMLElement.prototype.close=function(){this.removeAttribute('open');};window.scrollTo=()=>{};
   const location={pathname:'/',search:'',origin:'https://studio.example.com',reload(){},get hash(){return hash;},set hash(value){hash=value.startsWith('#')?value:'#'+value;setImmediate(()=>window.dispatchEvent(new window.Event('hashchange')));}};
   const history={replaceState(_a,_b,value){hash=value.includes('#')?value.slice(value.indexOf('#')):'';}};
@@ -68,7 +68,8 @@ test('homepage first sign-in opens the template chooser and creates an empty tes
     return Response.json(result);
   };
   class ImageMock{naturalWidth=640;naturalHeight=480;async decode(){}}
-  Object.assign(globalThis,{window,document,location,history,fetch:fetchMock,FormData:FormDataMock,Image:ImageMock});
+  class ResizeObserverMock{constructor(fn){this.fn=fn;}observe(){this.fn();}disconnect(){}}
+  Object.assign(globalThis,{window,document,location,history,fetch:fetchMock,FormData:FormDataMock,Image:ImageMock,ResizeObserver:ResizeObserverMock});
   try{
     await import('../public/studio.js?first-sign-in-test');
     document.querySelector('#notice').hidden=false;document.querySelector('#notice').textContent='Earlier sign-in error';
@@ -91,7 +92,7 @@ test('homepage first sign-in opens the template chooser and creates an empty tes
     assert.equal(document.querySelector('[data-image-link="speakers.0.image"]').value,'https://example.com/speaker.jpg','Loading one image must not erase the other pending links');
     document.querySelector('[data-step=registration]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelector('#step-body h2').textContent,'Registration form');
     document.querySelector('[data-step=publish]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.check-step').length,2);assert.ok(document.querySelector('[data-action=prepare-zoom]'));assert.equal(document.querySelector('[data-action=automatic-test]'),null);assert.ok(document.querySelector('[data-action=publish-practice]').disabled);
-    document.querySelector('[data-stage=agenda]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.steps button').length,1);assert.equal(document.querySelector('#step-body h2').textContent,'Draft the agenda document');
+    document.querySelector('[data-stage=agenda]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelectorAll('.steps button').length,1);assert.equal(document.querySelector('h1').textContent,'Draft the agenda document');assert.equal(document.querySelector('#step-body h2'),null);
     const notes=document.querySelector('[data-production=prepNotes]');notes.value='Ask about patient access.';notes.dispatchEvent(new window.Event('input'));document.querySelector('[data-stage=prepare]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal((await production(env,created.id)).data.prepNotes,'Ask about patient access.');assert.equal(document.querySelector('#step-body h2').textContent,'Prepare the final documents and slides');
     document.querySelector('[data-stage=after]').click();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));assert.equal(document.querySelector('#step-body h2').textContent,'Report and follow-up');assert.equal((await production(env,created.id)).revision,1,'Navigation without edits must not invalidate a running draft job');assert.ok(!document.querySelector('#app').textContent.includes('Video editing'));
     location.hash='settings';await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));

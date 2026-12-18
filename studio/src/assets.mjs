@@ -24,7 +24,10 @@ export async function publicImage(value) {
       url = publicImageURL(new URL(target, url).href);
       continue;
     }
-    if (!r.ok) throw new HttpError(400, 'An image failed to load. Replace it before publishing.');
+    if (!r.ok) {
+      const host=url.hostname.replace(/^www\./,''),name=host==='unsplash.com'?'Unsplash':host==='pexels.com'?'Pexels':'The image host';
+      throw new HttpError(400, `${name} couldn’t provide this image to the app (HTTP ${r.status}). Open the link, download the image you’re licensed to use, and upload the file above. Your previous image hasn’t changed.`);
+    }
     if((r.headers.get('content-type')||'').includes('text/html')) {
       const host=url.hostname.replace(/^www\./,'');
       if(!['unsplash.com','pexels.com'].includes(host))throw new HttpError(400,'This link opens a web page, not an image. Use an Unsplash or Pexels photo page, a direct image link, or upload a file.');

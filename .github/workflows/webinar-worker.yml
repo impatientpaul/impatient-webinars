@@ -72,4 +72,4 @@ jobs:
         run: |
           # Strip spaces or line breaks picked up when the key was pasted into GitHub.
           export CLOUDFLARE_API_TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')"
-          npx --yes wrangler@4 deploy --env="$TARGET"
+          npx --yes wrangler@4 deploy --env="$TARGET" --var ROUTER_VERSION:"${GITHUB_SHA::7}" --message "GitHub ${GITHUB_SHA::7}"

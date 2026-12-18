@@ -1,0 +1,42 @@
+name: Roll back webinar router
+
+# Use this, not GitHub's Revert button, to undo a bad router deploy.
+# Actions > "Roll back webinar router" > Run workflow, then enter the Cloudflare version ID to restore.
+# Version IDs are listed in Cloudflare: Workers & Pages > impatient-webinar-router > Deployments.
+# The router that ran before this repository took over is version 3f56ebdd-43a4-4a48-ac7f-cbb86ddd89ea.
+# Check the result at https://www.impatient.health/webinars/router-version (the old router returns a 404 there).
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Which copy to roll back'
+        type: choice
+        options: [staging, production]
+        default: staging
+      version_id:
+        description: 'Cloudflare version ID to restore'
+        required: true
+      reason:
+        description: 'Why (shown in Cloudflare)'
+        required: true
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Roll back
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          NAME: ${{ inputs.target == 'production' && 'impatient-webinar-router' || 'impatient-webinar-router-staging' }}
+          VERSION: ${{ inputs.version_id }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          export CLOUDFLARE_API_TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')"
+          npx --yes wrangler@4 rollback "$VERSION" --name "$NAME" --message "$REASON" --yes

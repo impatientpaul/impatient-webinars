@@ -62,8 +62,31 @@ async function stableExternalTicketId(eventId, email) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 40);
 }
 
+// Looks for an existing ticket for this email so a repeat sign-up doesn't trigger another
+// confirmation email. Returns true, false, or null when Zoom wouldn't answer (registration then
+// goes ahead, because a missed sign-up is worse than a second email).
+async function hasExistingTicket(event, email, accessToken) {
+  const query = new URLSearchParams({ email, page_size: '300' });
+  try {
+    const response = await fetch(`https://api.zoom.us/v2/zoom_events/events/${encodeURIComponent(event.id)}/tickets?${query}`, {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      console.error('ticket_lookup_failed', JSON.stringify({ event_id: event.id, status: response.status, zoom: zoomErrorSummary(body) }));
+      return null;
+    }
+    const tickets = Array.isArray(body.tickets) ? body.tickets : [];
+    return tickets.some(ticket => String(ticket?.email || '').toLowerCase() === email);
+  } catch {
+    console.error('ticket_lookup_failed', JSON.stringify({ event_id: event.id, status: null }));
+    return null;
+  }
+}
+
 async function createZoomTicket(data, event, source, env) {
   const accessToken = await zoomAccessToken(env);
+  if (await hasExistingTicket(event, data.email, accessToken) === true) return 'already_registered';
   const ticket = {
     email: data.email,
     first_name: data.first_name,
@@ -302,6 +325,11 @@ export default {
     }
 
     // NEW: unlisted rehearsal pages at /webinars/test-<name>/, outside the public number sequence.
+    // NEW: which router version is live (used to confirm deploys and rollbacks).
+    if (path === '/webinars/router-version') {
+      return json({ version: env.ROUTER_VERSION || 'unknown' });
+    }
+
     const test = path.match(/^\/webinars\/(test-[a-z0-9][a-z0-9-]{0,40})(\/.*)?$/);
     if (test) {
       if (test[2] === '/api/register') return handleRegistration(request, env, test[1]);

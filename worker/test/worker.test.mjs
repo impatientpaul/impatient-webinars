@@ -30,21 +30,25 @@ const post = (body, type = 'application/json') => new Request('https://www.impat
   method: 'POST', headers: { 'content-type': type }, body: typeof body === 'string' ? body : JSON.stringify(body),
 });
 
-function mockZoom(ticketResponse = { status: 201, body: { tickets: [{ ticket_id: 't1' }] } }) {
+function mockZoom(ticketResponse = { status: 201, body: { tickets: [{ ticket_id: 't1' }] } }, lookup = { status: 200, body: { tickets: [] } }) {
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
     calls.push({ url: String(url), init });
     if (String(url).startsWith('https://zoom.us/oauth/token')) return Response.json({ access_token: 'tok' });
-    return new Response(JSON.stringify(ticketResponse.body), { status: ticketResponse.status, headers: { 'content-type': 'application/json' } });
+    const res = (init.method || 'GET') === 'GET' ? lookup : ticketResponse;
+    return new Response(JSON.stringify(res.body), { status: res.status, headers: { 'content-type': 'application/json' } });
   };
   return calls;
 }
+const creates = calls => calls.filter(c => c.init.method === 'POST' && c.url.includes('/tickets'));
 
 test('registers with the page\'s own event, ignoring the event the browser sends', async () => {
   const calls = mockZoom();
   const res = await handleRegistration(post(form()), env, '97', EVENTS);
   assert.equal(res.status, 200);
-  const zoom = calls.find(c => c.url.includes('/zoom_events/'));
+  const lookup = calls.find(c => c.url.includes('/tickets?email='));
+  assert.match(lookup.url, /email=paul%40example\.com/);
+  const zoom = creates(calls)[0];
   assert.match(zoom.url, /\/events\/TESTevent123\/tickets\?validation_level=standard$/);
   const sent = JSON.parse(zoom.init.body);
   assert.equal(sent.registration_source, 'partnerX');
@@ -64,7 +68,7 @@ test('debate-style pages can send answers at the top level', async () => {
   const body = form({ answers: undefined, event: undefined, question_one: 'B', question_two: 'C', registration_source: 'linkedin' });
   const res = await handleRegistration(post(body), env, '97', EVENTS);
   assert.equal(res.status, 200);
-  const sent = JSON.parse(calls.at(-1).init.body);
+  const sent = JSON.parse(creates(calls)[0].init.body);
   assert.equal(sent.registration_source, 'linkedin');
   assert.deepEqual(sent.tickets[0].custom_questions.slice(0, 2), [{ title: 'Q1', answer: 'B' }, { title: 'Q2', answer: 'C' }]);
 });
@@ -172,4 +176,28 @@ test('settings checks catch placeholders and clashes', () => {
   assert.equal(pageKey('test-rehearsal'), 'test-rehearsal');
   assert.ok(validate({ id: 'abcdefg', consent_question: 'c', questions: [{ field: 'email', title: 't', options: ['a', 'b'] }] }, 'x').length > 0);
   assert.ok(validate({ id: 'abcdefg', consent_question: 'c', questions: [{ field: 'q', title: 't', options: ['a', 'a'] }] }, 'x').length > 0);
+});
+
+test('a repeat sign-up finds the existing ticket and sends nothing to Zoom', async () => {
+  const calls = mockZoom(undefined, { status: 200, body: { tickets: [{ email: 'paul@example.com' }] } });
+  const res = await handleRegistration(post(form()), env, '97', EVENTS);
+  assert.deepEqual(await res.json(), { ok: true });
+  assert.equal(creates(calls).length, 0);
+});
+
+test('someone else\'s ticket does not block a new sign-up', async () => {
+  const calls = mockZoom(undefined, { status: 200, body: { tickets: [{ email: 'other@example.com' }] } });
+  assert.equal((await handleRegistration(post(form()), env, '97', EVENTS)).status, 200);
+  assert.equal(creates(calls).length, 1);
+});
+
+test('if Zoom won\'t answer the lookup, the sign-up still goes ahead', async () => {
+  const calls = mockZoom(undefined, { status: 401, body: { code: 104 } });
+  assert.equal((await handleRegistration(post(form()), env, '97', EVENTS)).status, 200);
+  assert.equal(creates(calls).length, 1);
+});
+
+test('router-version reports the deployed commit', async () => {
+  const res = await worker.fetch(new Request('https://www.impatient.health/webinars/router-version'), { ROUTER_VERSION: 'abc1234' });
+  assert.deepEqual(await res.json(), { version: 'abc1234' });
 });

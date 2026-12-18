@@ -20,9 +20,9 @@ The Studio interface uses a separate black workspace with plain-language setup s
 
 ## Daily workflow
 
-1. Choose “Create a test webinar” to learn the process, or “Create a real webinar” for an upcoming event. Choose the template once. Test webinars get example content automatically; real webinars start blank.
+1. Choose “Create a test webinar” to learn the process, or “Create a real webinar” for an upcoming event. Choose the template once. Both start blank, with an option to copy a previous webinar’s content and photos.
 2. Work through Webinar details, Speakers & images, Registration form, and Test & publish. Each step saves your changes before moving on.
-3. Review the two registration questions and consent wording. Studio creates a separate Zoom event.
+3. Review up to two registration questions and consent wording. Studio creates a separate Zoom event.
 4. Test registration, check the saved answers and confirm that exactly one joining email arrived.
 5. Publish the test page, or publish the real page after its registration check. Studio assigns a webinar number only to a real page. To reuse a test draft, choose “Create a real copy”.
 
@@ -71,9 +71,30 @@ Connection values entered through Settings are encrypted in D1. Centrally manage
 | `zoomHub` | Approved hub where Studio creates Zoom Events. |
 | `githubToken` | Repository-scoped credential with contents read/write for `impatientpaul/impatient-webinars`. Required for publishing. |
 | `openaiKey`, `openaiModel` | Optional copy and question suggestions. Manual copy and questions work without this connection. API usage is separate from ChatGPT subscriptions. |
-| `googleClient`, `googleSecret`, `googleRefresh` | Optional Google Doc import and Google Sheets tracking links. Without it, paste copy and download tracking links as CSV. |
+| `googleClient`, `googleSecret`, `googleRefresh` | Shared Google OAuth app and refresh token for private Doc imports and native Docs, Slides and Sheets exports. |
+| `googleConnection` | Connected account name/email, connection time, administrator and granted scopes. No access token. |
 
-For Google, configure the redirect as `https://<studio-host>/api/google/callback`. This release requests Docs read access, Sheets access and Drive file access; the exact scopes are in `src/google.mjs`.
+### Google setup (administrator only)
+
+The Google Cloud Console currently returns HTTP 403 to the cloud browser. The integration is deployed, but the live OAuth client/consent and actual private-Doc and Drive export checks are still outstanding. A ChatGPT Google Drive connection cannot be reused by this standalone app.
+
+1. In Google Cloud, create/select a project in the Impatient Health Workspace organisation. Enable Google Drive, Docs, Sheets and Slides APIs.
+2. Configure Google Auth Platform with the app name **Impatient Webinar Studio**, a company support/contact email and **Internal** audience. Internal avoids the seven-day refresh-token lifetime of an External app left in Testing. If the project isn't in the Workspace organisation, resolve that with its administrator; don't silently switch to external testing.
+3. Create a **Web application** OAuth client. Add exactly `https://impatient-webinar-studio.paulsimms.workers.dev/api/google/callback` as an authorised redirect URI. No JavaScript origin is needed for this server-side flow.
+4. Download the client JSON. In **Settings → Google Drive**, select the file and choose **Save Google setup**. Its contents go only to the authenticated app and are encrypted in D1; they aren't returned, logged or committed. Never post this file in Slack or source control.
+5. Choose **Connect team Google account**, use `paul@impatient.health` and approve the requested permissions. The connection uses that account’s existing file and folder access, including accessible shared drives. Files aren't made public or reshared.
+
+The app requests `documents`, `presentations`, `spreadsheets` and full `drive` OAuth scopes with offline access. Full Drive access is intentional: Paul requested access to existing company files, not only files created by the app. It requests no Gmail, Calendar, YouTube or domain-wide-delegation access. Existing Drive sharing permissions still apply to people opening the resulting files in Google.
+
+Only active administrators can configure or reconnect Google. The callback is short-lived, single-use, bound to an HttpOnly browser nonce, and verifies the administrator and connected Drive account. Cancelled or incomplete consent preserves the working connection. A central refresh token takes precedence over legacy personal tokens. Google may require an administrator to reconnect after revocation or account-policy changes; colleagues don't connect separately.
+
+### Invite a colleague
+
+In **Settings → Invite a colleague**, enter their name and work email and choose **Create invitation link**. Send it privately. It expires after 72 hours and works once. Creating another link for a pending account replaces the first. Only the token hash is stored; the token travels in a URL fragment, not server access logs. Active accounts and administrator passwords can't be overwritten by invitations.
+
+The colleague opens the link, chooses a password of at least 14 characters and is signed straight in as an editor. They can create and publish webinars but can't change service connections or add users. No additional Zoom, GitHub, Cloudflare or Google connection is required. Studio sessions last 12 hours, so a later visit may require the same Studio login again. Opening native Google files uses their usual Google Workspace account and its existing sharing permissions.
+
+Before team rollout, finish Google consent, import a private Doc as an editor, export the three materials into a test event folder, verify the saved files and repeat export to confirm file reuse. Automated tests cover shared-token use, callback replay/binding/roles, incomplete consent, private multi-tab parsing, credential non-disclosure and invitation activation.
 
 Zoom needs a compatible Zoom Events licence and access to the selected hub. The core workflow uses these granular scopes:
 

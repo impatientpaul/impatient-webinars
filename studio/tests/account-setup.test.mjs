@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {database} from './helpers.mjs';
 import {hash} from '../src/util.mjs';
 import {passwordHash,login,actor} from '../src/auth.mjs';
-import {accountSetupInfo,completeAccountSetup} from '../src/account-setup.mjs';
+import {accountSetupInfo,completeAccountSetup,inviteTeamMember} from '../src/account-setup.mjs';
 
 const token='S'.repeat(43);
 async function fixture(){
@@ -48,4 +48,23 @@ test('editor sessions cannot change connections and writes require matching orig
  await assert.rejects(()=>actor(req('/api/webinars',{origin:'https://other.example'}),env),e=>e.status===403);
  await assert.rejects(()=>actor(req('/api/webinars',{'x-csrf-token':'wrong'}),env),e=>e.status===403);
  env.DB.sqlite.close();
+});
+
+test('a colleague invitation creates an editor without an administrator-selected password',async()=>{
+ const env=await fixture();try{
+  const owner={email:'owner@example.com',role:'admin'},data={email:' NEW@example.com ',name:'New colleague',role:'admin',password:'should not be used'};
+  await assert.rejects(()=>inviteTeamMember(env,{role:'editor'},data,'https://studio.example'),e=>e.status===403);
+  const invite=await inviteTeamMember(env,owner,data,'https://studio.example');const token=new URL(invite.url).hash.slice(15);
+  assert.equal(invite.email,'new@example.com');assert.ok(invite.expires>Date.now()+71*3600000);
+  const user=await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(invite.email).first();assert.equal(user.role,'editor');assert.equal(user.password,'!pending-setup');
+  assert.ok(!JSON.stringify((await env.DB.prepare('SELECT * FROM account_setups').all()).results).includes(token));
+  assert.equal((await accountSetupInfo(env,token)).name,'New colleague');
+  const second=await inviteTeamMember(env,owner,data,'https://studio.example');
+  await assert.rejects(()=>accountSetupInfo(env,token),e=>e.status===410);
+  await completeAccountSetup(env,{token:new URL(second.url).hash.slice(15),password:'a new personal password',name:'My own name'});
+  await assert.rejects(()=>inviteTeamMember(env,owner,data,'https://studio.example'),e=>e.status===409);
+  const req=new Request('https://studio.example/api/login',{method:'POST',headers:{'cf-connecting-ip':'127.0.0.2'}});
+  const signedIn=await login(req,env,{email:'new@example.com',password:'a new personal password'});assert.equal(signedIn.user.role,'editor');assert.equal(signedIn.user.name,'My own name');
+  await assert.rejects(()=>inviteTeamMember(env,owner,{email:owner.email,name:'Override'},'https://studio.example'),e=>e.status===409);
+ }finally{env.DB.sqlite.close();}
 });

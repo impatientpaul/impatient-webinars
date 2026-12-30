@@ -104,8 +104,58 @@
     startedAt.value = String(Date.now());
     error.hidden = true;
     dialog.showModal();
-    window.setTimeout(() => form.elements.first_name?.focus(), 50);
+    window.setTimeout(() => (form.hidden ? success.querySelector('h3') : form.elements.first_name)?.focus(), 50);
   };
+  const title = document.title.split(' — ')[0].trim();
+  const helpLink = 'mailto:community@impatient.health?subject=' +
+    encodeURIComponent('Joining link for ' + title);
+  const help = success.querySelector('[data-help]');
+  if (help) help.href = helpLink;
+
+  // Public referral only. Never forward the private ticket or any original tracking.
+  const number = location.pathname.match(/\/webinar(\d+)\/(?:index\.html)?$/)?.[1];
+  const invite = success.querySelector('[data-invite]');
+  if (number && invite) {
+    const publicLink = new URL('https://www.impatient.health/webinars/webinar' + number + '/');
+    publicLink.search = new URLSearchParams({partner:'IH' + number + '_Peer', utm_source:'impatient',
+      utm_medium:'referral', utm_campaign:'webinar' + number, utm_content:'peer-a'}).toString();
+    const intro = number === '97'
+      ? 'What would we change in our evidence plan if a competitor launched tomorrow? I thought this discussion might be useful.'
+      : 'I thought this discussion might be useful.';
+    invite.href = 'mailto:?subject=' + encodeURIComponent(title) + '&body=' +
+      encodeURIComponent(intro + '\n\n' + title + '\n' + publicLink.href);
+    invite.hidden = false;
+    const note = success.querySelector('[data-note]');
+    if (note) note.hidden = false;
+  }
+
+  // Optional local calendar hold. The Zoom email is the only personal invitation.
+  const hold = success.querySelector('[data-hold]');
+  const when = Date.parse(document.querySelector('[data-start]')?.dataset.start);
+  const end = Date.parse(eventDefinition?.ends_at || '');
+  const utc = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const escapeICS = v => v.replace(/\\/g, '\\\\').replace(/[\r\n]+/g, ' ').replace(/[,;]/g, '\\$&');
+  function fold(line) {
+    let s = '', bytes = 0;
+    for (const ch of line) {
+      const len = new TextEncoder().encode(ch).length;
+      if (bytes + len > 74) { s += '\r\n '; bytes = 1; }
+      bytes += len;
+      s += ch;
+    }
+    return s;
+  }
+  if (hold && number && Number.isFinite(when) && end > when && end - when <= 86400000) {
+    const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Impatient Health//Webinars//EN',
+      'BEGIN:VEVENT','UID:webinar-' + number + '-hold@impatient.health','DTSTAMP:' + utc(Date.now()),
+      'DTSTART:' + utc(when),'DTEND:' + utc(end),'SUMMARY:' + escapeICS(title),
+      'DESCRIPTION:Time hold only. Open your original Zoom email for your personal joining link. For help email community@impatient.health.',
+      'END:VEVENT','END:VCALENDAR',''];
+    hold.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(lines.map(fold).join('\r\n'));
+    hold.download = 'impatient-webinar-' + number + '.ics';
+    hold.hidden = false;
+  }
+
   const tracking = new URLSearchParams(window.location.search);
   const trackingSource = tracking.get('partner') || tracking.get('source') || tracking.get('partner_id') || tracking.get('utm_source') || '';
 
@@ -120,7 +170,7 @@
   form.addEventListener('submit', async submitEvent => {
     submitEvent.preventDefault();
     error.hidden = true;
-    if (!form.reportValidity()) return;
+    if (submit.disabled || form.hidden || !form.reportValidity()) return;
     if (!eventDefinition || eventDefinition.id === 'REPLACE_WITH_ZOOM_EVENT_ID') {
       error.textContent = 'Registration is not connected to Zoom yet.';
       error.hidden = false;
@@ -159,13 +209,21 @@
         body: JSON.stringify(payload),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.message || 'Registration could not be completed. Please try again.');
+      if (!response.ok || result?.ok !== true || result?.ticket_confirmed !== true) {
+        throw new Error(response.status === 400 && typeof result?.message === 'string'
+          ? result.message : 'We couldn’t confirm your place. Check for a Zoom email before trying again. Your answers are still here.');
+      }
       form.hidden = true;
       success.hidden = false;
       dialog.scrollTop = 0;
       success.querySelector('h3')?.focus();
     } catch (requestError) {
-      error.textContent = requestError.message;
+      error.textContent = requestError instanceof TypeError
+        ? 'We lost the connection. Check your inbox before trying again. Your answers are still here.' : requestError.message;
+      const support = document.createElement('a');
+      support.href = helpLink;
+      support.textContent = 'Get registration help';
+      error.append(' ', support);
       error.hidden = false;
       error.focus();
     } finally {

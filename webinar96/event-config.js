@@ -1,6 +1,7 @@
 window.WEBINAR_CONFIG = {
   event: {
     id: 'SsE0mWvpRI-9aTvehewh2A',
+    ends_at: '2027-03-17T16:00:00Z',
     ticket_type_id: '',
     registration_source: 'Impatient website',
     consent_question: 'This event is run by Impatient in partnership with RepublicM and by signing up you give us and RepublicM permission to send you relevant marketing. We are careful with your data and you can unsubscribe at any time.',

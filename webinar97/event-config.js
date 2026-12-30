@@ -1,6 +1,7 @@
 window.WEBINAR_CONFIG = {
   event: {
     id: 'QdG_zn3VRG-vIw7TKMWJqg',
+    ends_at: '2027-01-28T16:00:00Z',
     ticket_type_id: '',
     registration_source: 'Impatient website',
     consent_question: "This event is run in partnership with Within3. Please acknowledge that you accept you may be contacted by Impatient Health or Within3, post-event. If you do not wish to share your details, the session will be available on Youtbe after the event.\nWe do not share your information further and you can unsubscribe at any time",

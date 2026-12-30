@@ -501,3 +501,13 @@ em {
   .registration-success { padding: 74px 24px; }
   .registration-success h3 { font-size: 48px; }
 }
+
+/* Keep guest help and optional actions below the confirmed place. */
+.registration-success [hidden]{display:none!important}
+.registration-success .join-help,.registration-success .join-note{font-size:15px;line-height:1.45;margin:16px 0 0}
+.registration-success .join-note{font-size:13px;margin-top:10px}
+.join-actions{display:flex;flex-wrap:wrap;gap:12px 24px;margin-top:18px}
+.join-actions a,.join-help a,.form-error a{color:inherit;font-weight:700;text-decoration:underline;text-underline-offset:.2em}
+.join-actions a{display:inline-flex;align-items:center;min-height:40px;font-size:16px}
+.registration-success .dialog-done{margin-top:22px}
+.registration-success{max-height:100%;overflow-y:auto}

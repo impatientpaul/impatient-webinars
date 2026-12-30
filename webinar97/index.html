@@ -10,9 +10,9 @@
   <title>The market doesn’t care about your plan — Impatient</title>
   <meta name="description" content="A fireside conversation with Erin Mistry and John Doyle on what pharma leaders must find out now to secure access and growth two years from now.">
   <link rel="shortcut icon" type="image/png" href="https://impatient.health/wp-content/themes/impatient/favicon.png">
-  <link rel="stylesheet" href="style.css">
-  <script defer src="event-config.js?v=20261209-1"></script>
-  <script defer src="script.js?v=20261209-1"></script>
+  <link rel="stylesheet" href="style.css?v=20261230-2">
+  <script defer src="event-config.js?v=20261230-2"></script>
+  <script defer src="script.js?v=20261230-2"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -422,12 +422,18 @@
         </label>
         <div class="custom-questions" data-custom-questions></div>
         <p class="form-privacy">By registering, you agree that your details will be shared with Zoom to administer this event. See our <a href="https://impatient.health/privacy-policy/" target="_blank" rel="noopener">privacy policy</a>.</p>
-        <p class="form-error" role="alert" hidden></p>
+        <p class="form-error" role="alert" tabindex="-1" hidden></p>
         <button class="button form-submit" type="submit">Register <svg class="line-arrow" aria-hidden="true" viewBox="0 0 18 18" focusable="false"><path d="M3 15 15 3M7 3h8v8"></path></svg></button>
       </form>
       <div class="registration-success" role="status" hidden>
         <h3 tabindex="-1">You’re registered.</h3>
-        <p>Zoom will email your personal joining link shortly.</p>
+        <p>Open your Zoom email and add the invitation to your calendar. It contains your personal joining link. If you’ve registered before, use your original email.</p>
+        <p class="join-help">No email after a few minutes? Check your junk folder and search for the event title. <a data-help href="mailto:community@impatient.health">Get help with your link</a></p>
+        <div class="join-actions">
+          <a data-hold hidden>Save the time only (.ics)</a>
+          <a data-invite hidden>Invite a colleague</a>
+        </div>
+        <p class="join-note" data-note hidden>Share the event page with a colleague. Keep your personal Zoom link private.</p>
         <button class="button button-dark dialog-done" type="button">Close <svg class="line-arrow" aria-hidden="true" viewBox="0 0 18 18" focusable="false"><path d="M3 15 15 3M7 3h8v8"></path></svg></button>
       </div>
     </div>

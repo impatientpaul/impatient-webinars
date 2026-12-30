@@ -14,7 +14,7 @@ test('publication verification requires the question, consent and partner source
     if(String(url).includes('/oauth/token'))return Response.json({access_token:'synthetic',expires_in:3600});
     if(init?.method==='POST'){
       const payload=JSON.parse(init.body);
-      ticket={...payload.tickets[0],ticket_id:'verified-ticket',registration_source:payload.registration_source};
+      ticket={...payload.tickets[0],ticket_id:'verified-ticket',event_join_link:'https://events.zoom.us/ejl/private',authentication_method:'no_auth',registration_source:payload.registration_source};
       return Response.json({tickets:[ticket],errors:[]},{status:201});
     }
     if(String(url).endsWith('/tickets/verified-ticket'))return Response.json(ticket);

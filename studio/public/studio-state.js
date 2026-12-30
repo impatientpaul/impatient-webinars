@@ -15,8 +15,8 @@ export async function signInSession(request,credentials){
 }
 
 export function progressFor(w){
-  const tested=!!(w.registrationTest||w.data?.registrationTest);
-  const emailed=!!(w.emailConfirmed||w.data?.emailConfirmed);
+  const tested=!!(w.registrationTest||w.data?.registrationTest?.guest);
+  const emailed=!!(w.emailConfirmed||(w.data?.emailConfirmed&&Date.now()-Date.parse(w.data?.launchCheck?.at)<=86400000));
   if(w.status==='closed')return {label:'Zoom event deleted',step:'brief',tone:'neutral'};
   if(w.status==='published')return {label:'Published',step:'publish',tone:'good'};
   if(tested&&emailed)return {label:w.mode==='practice'?'Registration tested':'Ready to publish',step:'publish',tone:'good'};

@@ -23,7 +23,7 @@ The Studio interface uses a separate black workspace with plain-language setup s
 1. Choose “Create a test webinar” to learn the process, or “Create a real webinar” for an upcoming event. Choose the template once. Both start blank, with an option to copy a previous webinar’s content and photos.
 2. Work through Webinar details, Speakers & images, Registration form, and Test & publish. Each step saves your changes before moving on.
 3. Review up to two registration questions and consent wording. Studio creates a separate Zoom event.
-4. Test registration, check the saved answers and confirm that exactly one joining email arrived.
+4. Test registration, verify the signed-out email link and native access, then compare the saved lobby text. See [Guest access and matching lobby copy](#guest-access-and-matching-lobby-copy).
 5. Publish the test page, or publish the real page after its registration check. Studio assigns a webinar number only to a real page. To reuse a test draft, choose “Create a real copy”.
 
 6. Open **Prepare the session** for the draft agenda, final pack after the prep call, and live polls. Notes can be pasted or uploaded as text/transcript files. Review polls before uploading; Studio reads them back and preserves unrelated Zoom polls.
@@ -157,3 +157,23 @@ Zoom report imports need `zoom_events:read:event_registration:admin` and `zoom_e
 - Review laptop/mobile and light/dark OS settings with real event content.
 
 Known limits: importing an existing Zoom event isn't implemented; Zoom panelist invitations and account-specific production settings need further configuration; published pages are locked rather than supporting versioned edits. These remain visible release limitations, not completed capabilities.
+
+## Guest access and matching lobby copy
+
+This release candidate applies to pages published by Studio. It does not migrate existing registration services, change Zoom account restrictions, amend existing tickets or contact attendees. No new D1 migration or mandatory app scope is required.
+
+### Before exposing the landing page
+
+1. In a practice draft set up Zoom. Studio checks the event name, tagline and schedule against the approved page, then requires one published webinar session. Zoom itself must be published to test tickets. Keep all promotion on hold until the landing page passes the remaining checks.
+2. Use **Send test registration**. Both the test and real form request a personal Zoom notification with `fast_join: true` and `registration_needed: false`. The test checks the same ticket, external ID, answers, consent, source, guest mode and personal link. Where ticket detail is ambiguous, Studio attempts the existing Zoom registrations report for the same email and ticket ID. Missing permission or ambiguous data cannot silently pass the test.
+3. In a signed-in browser, open the Zoom lobby editor from Studio. Replace any previous copy with the current landing page body without emphasis marks. Save, reopen and copy the URL and the actual saved **About this session** text back to Studio. Studio compares the URL to the exact event and the text to the full approved body, ignoring whitespace. This browser step matters because the [Zoom Events session update API](https://developers.zoom.us/docs/api/events/) excludes the rich-text editor. An event description readback alone cannot verify the lobby.
+4. In Zoom inspect **Links & Event Access** for the native route. Check that guest access is enabled and that Security at Join does not add an account or code requirement. Keep intentionally restricted events private. Do not weaken an access policy to make this test pass. Then open the emailed personal link in an isolated browser signed out of Zoom. Confirm the correct event is displayed without login or another form. Never paste a personal link into Studio. An authorised browser operator can do these checks. These are signed-in attestations, not automatic access to the inbox or native Zoom editor.
+5. Confirm both checks in Studio, publish within 24 hours and only then remove the automatic test registration. Both practice and public publication re-read the event, session, form, consent and ticket type. Changes to the schedule, title or registration form require a fresh test. Body copy changes require a fresh lobby comparison. A mismatch blocks publication. No public attendee has an extra field or click. A successful pre-event check cannot establish live attendance.
+
+### During registration
+
+Studio requests a background ticket readback for every new live registration. In **Test & publish**, a warning links to a private CSV with the ticket ID, check time and reason for each inconclusive or failed readback. Review affected tickets against Zoom's registration report and Guest Join settings. A missing response is not proof that an attendee was blocked. These are historical warnings. The check does not cancel, recreate or resend tickets, disclose their private URLs, poll the mailbox, or prove delivery. If a check fails, inspect the original registration first. Never retry a batch of accepted tickets.
+
+### Release acceptance
+
+Build with Node 24 and the pinned dependencies. Run `npm run build`, `npm test` and `node scripts/check-deploy.mjs` in this directory. The last command is a Wrangler dry run. Before a production rollout, repeat the above in an isolated practice event on the intended Zoom account, deliberately supplying stale lobby text once. Check the actual email, calendar link and signed-out path. Do not announce a production fix until that acceptance run passes.

@@ -1,3 +1,5 @@
+import {zoom,eventPath} from './zoom.mjs';
+import {preflight} from './zoom-launch.mjs';
 import {publicationReady} from './external-registration.mjs';
 import {HttpError,safeFetch,parseJson,hash,now,audit,b64,unb64} from './util.mjs';
 import {settings} from './store.mjs';
@@ -107,6 +109,7 @@ export async function checkFolderOwnership(env,treeSha,number,webinarId) {
 export async function publish(env,w,origin,who) {
   if (w.mode!=='live') throw new HttpError(400,'Practice pages never use webinar numbers.');
   await publicationReady(w);
+  await preflight(w,suffix=>zoom(env,eventPath(w.zoom_event_id)+suffix));
   if (w.data.registrationMode!=='external'&&!w.data.registrationTest) throw new HttpError(409,'Complete and verify a test registration first.');
   if (w.data.registrationMode!=='external'&&!w.data.emailConfirmed) throw new HttpError(409,'Confirm the tester received their Zoom email first.');
   if (w.data.registrationMode!=='external'&&!['registration-ready','published'].includes(w.status)) throw new HttpError(409,'Open registration and finish testing before publishing.');
@@ -139,6 +142,7 @@ export async function publish(env,w,origin,who) {
 export async function publishPractice(env,w,origin,who) {
   if (w.mode!=='practice') throw new HttpError(400,'Only a practice webinar can use this destination.');
   await publicationReady(w);
+  await preflight(w,suffix=>zoom(env,eventPath(w.zoom_event_id)+suffix));
   if (w.data.registrationMode!=='external'&&(!w.data.registrationTest || !w.data.emailConfirmed || w.status!=='practice-ready'))
     throw new HttpError(409,'Verify your test registration and confirm its joining email first.');
   if (!/^[a-z0-9-]+$/.test(w.id)) throw new HttpError(400,'Invalid practice webinar.');

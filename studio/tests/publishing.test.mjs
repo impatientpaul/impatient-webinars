@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {database,brief,webinar} from './helpers.mjs';
-import {validateData} from '../src/domain.mjs';
+import {confirmLaunch,eventDefinition} from '../src/zoom-launch.mjs';
+import {zoomQuestions,validateData} from '../src/domain.mjs';
 import {cloneWebinar} from '../src/clone.mjs';
 import {exampleBrief} from '../src/examples.mjs';
 import {pageFiles,checkFolderOwnership,publishPractice,practiceFile} from '../src/github.mjs';
@@ -65,11 +66,19 @@ test('Publishing refuses to overwrite a folder owned by another workflow',async(
 
 test('Practice publishing exercises GitHub without changing main or allocating a number',async()=>{
   const original=globalThis.fetch,env={DB:database(),SETTINGS_KEY:'test-key',GITHUB_TOKEN:'synthetic',ASSETS};
-  const w=await webinar(env,{...exampleBrief('fireside'),registrationTest:{questions:true,consent:true,tracking:true},emailConfirmed:true});
+  let w=await webinar(env,{...exampleBrief('fireside'),registrationTest:{guest:true,email:'tester@example.com',ticketId:'test',questions:true,consent:true,tracking:true}});
+  Object.assign(env,{ZOOM_ACCOUNT_ID:'synthetic-account',ZOOM_CLIENT_ID:'synthetic-client',ZOOM_CLIENT_SECRET:'synthetic-secret'});
+  w.zoom_session_id='abc';
+  w=await confirmLaunch(env,w,{revision:w.revision,lobbyPage:'https://events.zoom.us/e/zess/build/test-event/lobby/configuration',lobbyText:w.data.copy.replace(/\*/g,''),nativeGuest:true,signedOut:true},'tester@example.com');
   const requests=[],blobs=new Map();let branchExists=false,tree=[];
   globalThis.fetch=async(url,init={})=>{
     const u=new URL(url),method=init.method||'GET',data=init.body?JSON.parse(init.body):null;
     requests.push({path:u.pathname,method,data});
+    if(u.pathname.endsWith('/oauth/token'))return Response.json({access_token:'synthetic'});
+    if(u.pathname.endsWith('/events/test-event'))return Response.json({...eventDefinition(w),status:'PUBLISHED'});
+    if(u.pathname.endsWith('/sessions'))return Response.json({sessions:[{session_id:'abc',webinar_id:123,type:2}]});
+    if(u.pathname.endsWith('/questions'))return Response.json(zoomQuestions(w.data));
+    if(u.pathname.endsWith('/ticket_types'))return Response.json({ticket_types:[{ticket_type_id:w.zoom_ticket_id,free:true}]});
     if(u.pathname.endsWith('/git/blobs')&&method==='POST'){
       const sha='blob-'+blobs.size;blobs.set(sha,data);return Response.json({sha});
     }

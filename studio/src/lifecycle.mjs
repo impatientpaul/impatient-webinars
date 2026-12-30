@@ -1,11 +1,12 @@
 import {HttpError,now,uid,hash,audit} from './util.mjs';
-import {validateData,zoomQuestions,subject} from './domain.mjs';
+import {validateData,zoomQuestions} from './domain.mjs';
 import {getWebinar,updateWebinar} from './store.mjs';
 import {zoom,eventPath,register,verifyRegistration} from './zoom.mjs';
 import {questionPayload,questionsMatch} from './zoom-questions.mjs';
 
 export const registrationDefinition=d=>JSON.stringify({questions:d.questions,consent:d.consent,required:d.consentRequired});
-export const eventDefinition=w=>({name:subject(w),description:w.data.tagline,timezone:w.data.timezone,calendar:[{start_time:w.data.start,end_time:new Date(Date.parse(w.data.start)+w.data.duration*60000).toISOString()}]});
+import {eventDefinition,checkEvent} from './zoom-launch.mjs';
+export {eventDefinition};
 export async function webinarLock(env,id,fn){
  const token=uid(),expires=Date.now()+180000;
  const claim=await env.DB.prepare('INSERT INTO webinar_operations(webinar_id,token,expires) VALUES(?,?,?) ON CONFLICT(webinar_id) DO UPDATE SET token=excluded.token,expires=excluded.expires WHERE webinar_operations.expires<?').bind(id,token,expires,Date.now()).run();
@@ -23,7 +24,7 @@ export async function editWebinar(env,id,raw,revision,who){return webinarLock(en
   if(eventChanged){if(!next.title||!next.start)throw new HttpError(400,'Keep a title and date for the scheduled webinar.');if(Date.parse(next.start)<Date.now()+600000&&next.start!==previous.start)throw new HttpError(400,'Choose a future start time.');}
   if(next.questions.some(q=>!q.title||q.options.length<2))throw new HttpError(400,'Complete the questions, or remove the ones you don’t need.');
   const path=eventPath(w.zoom_event_id);
-  if(eventChanged){const wanted=eventDefinition({...w,data:next});await zoom(env,path,'PATCH',wanted);const actual=await zoom(env,path);if(actual.name!==wanted.name||actual.timezone!==wanted.timezone||['start_time','end_time'].some(k=>Date.parse(actual.calendar?.[0]?.[k])!==Date.parse(wanted.calendar[0][k])))throw new HttpError(502,'The webinar was updated, but its saved details couldn’t be verified. Try saving again; the existing event will be reused.');}
+  if(eventChanged){const wanted=eventDefinition({...w,data:next});await zoom(env,path,'PATCH',wanted);const actual=await zoom(env,path);checkEvent({...w,data:next},actual);}
   if(changedRegistration){
    const existing=await zoom(env,path+'/questions'),owned=new Set([...previous.questions.map(q=>q.title),previous.consent]),wanted=zoomQuestions(next);
    for(const q of wanted.custom_questions){const old=(existing.custom_questions||[]).find(x=>x.title===q.title);if(old?.question_id)q.question_id=old.question_id;}
@@ -32,8 +33,9 @@ export async function editWebinar(env,id,raw,revision,who){return webinarLock(en
    wanted.custom_questions.push(...external);await zoom(env,path+'/questions','PUT',questionPayload(wanted));if(!questionsMatch(wanted,await zoom(env,path+'/questions')))throw new HttpError(502,'The saved registration questions couldn’t be verified. Save again to recheck the same event.');
   }
  }
- const meta=Object.fromEntries(['webinarId','registrationTest','emailConfirmed','testRegistration','externalChecked'].filter(k=>w.data[k]!==undefined).map(k=>[k,w.data[k]]));
- if(previous.registrationUrl!==next.registrationUrl||eventChanged||previous.registrationMode!==next.registrationMode)delete meta.externalChecked;if(changedRegistration){delete meta.registrationTest;delete meta.emailConfirmed;}
+ const meta=Object.fromEntries(['webinarId','registrationTest','emailConfirmed','testRegistration','externalChecked','launchCheck'].filter(k=>w.data[k]!==undefined).map(k=>[k,w.data[k]]));
+ if(previous.registrationUrl!==next.registrationUrl||eventChanged||previous.registrationMode!==next.registrationMode)delete meta.externalChecked;if(changedRegistration||eventChanged)delete meta.registrationTest;
+ if(changedRegistration||eventChanged||previous.copy!==next.copy){delete meta.launchCheck;delete meta.emailConfirmed;}
  w.data={...next,...meta};const saved=await updateWebinar(env,w);await audit(env,who,id,'webinar_edited',{event_updated:!!w.zoom_event_id&&eventChanged,questions_updated:!!w.zoom_event_id&&changedRegistration});return saved;
 });}
 export async function removeWebinar(env,id,input,who){return webinarLock(env,id,async()=>{

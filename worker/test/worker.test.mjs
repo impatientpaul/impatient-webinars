@@ -30,12 +30,13 @@ const post = (body, type = 'application/json') => new Request('https://www.impat
   method: 'POST', headers: { 'content-type': type }, body: typeof body === 'string' ? body : JSON.stringify(body),
 });
 
-function mockZoom(ticketResponse = { status: 201, body: { tickets: [{ ticket_id: 't1' }] } }, lookup = { status: 200, body: { tickets: [] } }) {
+function mockZoom(ticketResponse = undefined, lookup = { status: 200, body: { tickets: [] } }) {
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
     calls.push({ url: String(url), init });
     if (String(url).startsWith('https://zoom.us/oauth/token')) return Response.json({ access_token: 'tok' });
-    const res = (init.method || 'GET') === 'GET' ? lookup : ticketResponse;
+    const res = (init.method || 'GET') === 'GET' ? lookup : ticketResponse ??
+      { status: 201, body: { tickets: [{ ticket_id: 't1', email: JSON.parse(init.body).tickets[0].email }] } };
     return new Response(JSON.stringify(res.body), { status: res.status, headers: { 'content-type': 'application/json' } });
   };
   return calls;
@@ -117,7 +118,7 @@ test('missing Zoom secrets give a clear 503', async () => {
 
 test('Zoom outcomes map to the same messages as before', async () => {
   mockZoom({ status: 409, body: { message: 'already registered' } });
-  assert.equal((await handleRegistration(post(form()), env, '97', EVENTS)).status, 200);
+  assert.equal((await handleRegistration(post(form()), env, '97', EVENTS)).status, 503);
   mockZoom({ status: 400, body: { code: 300, message: 'bad' } });
   assert.equal((await handleRegistration(post(form()), env, '97', EVENTS)).status, 422);
   mockZoom({ status: 200, body: { errors: [{ code: 1 }] } });
@@ -179,9 +180,9 @@ test('settings checks catch placeholders and clashes', () => {
 });
 
 test('a repeat sign-up finds the existing ticket and sends nothing to Zoom', async () => {
-  const calls = mockZoom(undefined, { status: 200, body: { tickets: [{ email: 'paul@example.com' }] } });
+  const calls = mockZoom(undefined, { status: 200, body: { tickets: [{ ticket_id: 't1', email: 'paul@example.com' }] } });
   const res = await handleRegistration(post(form()), env, '97', EVENTS);
-  assert.deepEqual(await res.json(), { ok: true });
+  assert.deepEqual(await res.json(), { ok: true, ticket_confirmed: true });
   assert.equal(creates(calls).length, 0);
 });
 
@@ -214,4 +215,68 @@ test('without Zoom lookup permission, a repeat sign-up is still caught by the ro
   assert.ok([...store.keys()].every(k => /^registered:[0-9a-f]{40}$/.test(k)), 'stores only a hash');
   assert.equal((await handleRegistration(post(form({ email: 'new@example.com' })), e, '97', EVENTS)).status, 200);
   assert.equal(creates(calls).length, 2);
+});
+
+test('real build output requests a guest ticket on only the exact approved page/event pair', async () => {
+  const { events } = buildEvents();
+  for (const key of ['96', '97', 'test-rehearsal', '95', 'test-other', '98']) {
+    const event = events[key] || events['97'];
+    const calls = mockZoom();
+    const answers = Object.fromEntries(event.questions.map(q => [q.field, q.options[0]]));
+    const settings = key === 'test-rehearsal' ? { ...env, ONLY_TEST_PAGES: '1' } : env;
+    const res = await handleRegistration(post(form({ answers, fast_join: true, registration_needed: false })), settings, key, { [key]: event });
+    assert.deepEqual(await res.json(), { ok: true, ticket_confirmed: true });
+    const ticket = JSON.parse(creates(calls)[0].init.body).tickets[0];
+    assert.equal(ticket.send_notification, true);
+    const guest = ['96', '97', 'test-rehearsal'].includes(key);
+    assert.equal(ticket.fast_join, guest ? true : undefined);
+    assert.equal(ticket.registration_needed, guest ? false : undefined);
+  }
+  const calls = mockZoom();
+  await handleRegistration(post(form({ event: events['97'], fast_join: true })), env, '97', EVENTS);
+  assert.equal(JSON.parse(creates(calls)[0].init.body).tickets[0].fast_join, undefined);
+});
+
+test('an empty response, rejected ticket or unproved duplicate cannot be confirmed or cached', async () => {
+  const matching = { ticket_id: 'ticket', email: 'paul@example.com' };
+  for (const body of [null, {}, { tickets: [] }, { tickets: [{ ticket_id: 'ticket' }] },
+    { tickets: [{ email: matching.email }] }, { tickets: [{ ...matching, email: 'other@example.com' }] },
+    { tickets: [{ ...matching, status: 'cancelled' }] }, { tickets: [{ ...matching, event_registration_link: 'https://events.zoom.us/etr/test' }] },
+    { tickets: [{ ...matching, external_ticket_id: 'not-requested' }] }, { tickets: [matching, matching] },
+    { errors: [{ message: 'duplicate custom questions' }] }, { message: 'already registered' }]) {
+    const store = new Map();
+    const settings = { ...env, WEBINAR_ROUTES: { get: async () => '1', put: async (k, v) => store.set(k, v) } };
+    const calls = mockZoom({ status: body?.message ? 409 : 201, body });
+    const res = await handleRegistration(post(form()), settings, '97', EVENTS);
+    assert.equal(res.ok, false);
+    assert.equal((await res.json()).ticket_confirmed, undefined);
+    assert.equal(store.size, 0);
+    assert.equal(creates(calls).length, 1);
+  }
+});
+
+test('an authentic duplicate after an ambiguous POST is reconciled once, without leaking the join URL', async () => {
+  let lookups = 0, creates = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url).includes('/oauth/token')) return Response.json({ access_token: 'tok' });
+    if (init.method === 'POST') {
+      creates++;
+      return Response.json({ message: 'duplicate' }, { status: 409 });
+    }
+    lookups++;
+    return Response.json({ tickets: lookups === 1 ? [] : [{ ticket_id: 'verified', email: 'Paul@Example.com', event_join_link: 'https://events.zoom.us/ejl/private' }] });
+  };
+  const result = await handleRegistration(post(form()), env, '97', EVENTS);
+  assert.deepEqual(await result.json(), { ok: true, ticket_confirmed: true });
+  assert.equal(lookups, 2);
+  assert.equal(creates, 1);
+});
+
+test('cancelled tickets, incomplete results and other ticket types are not existing registrations', async () => {
+  for (const ticket of [{ ticket_id: 'other', ticket_type_id: 'another' }, { ticket_id: 'cancelled', status: 'cancelled' }, { ticket_id: '' }]) {
+    const calls = mockZoom(undefined, { status: 200, body: { tickets: [{ email: 'paul@example.com', ticket_type_id: 'approved', ...ticket }] } });
+    const result = await handleRegistration(post(form()), env, '97', { 97: { ...EVENT, ticket_type_id: 'approved' } });
+    assert.equal(creates(calls).length, 1);
+    assert.deepEqual(await result.json(), { ok: true, ticket_confirmed: true });
+  }
 });

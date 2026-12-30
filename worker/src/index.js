@@ -62,6 +62,22 @@ async function stableExternalTicketId(eventId, email) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 40);
 }
 
+// Both the route and the server-side Zoom ID must be approved. Reusing a
+// page number or copying its config cannot enable guests on another event.
+const guestEvents = new Map([
+  ['97', 'QdG_zn3VRG-vIw7TKMWJqg'],
+  ['96', 'SsE0mWvpRI-9aTvehewh2A'],
+  ['test-rehearsal', 'hNfFcvxRRsegGv135QT3EA'],
+]);
+
+function confirmedTicket(ticket, event, email) {
+  return !!text(ticket?.ticket_id) && text(ticket.email).toLowerCase() === email &&
+    (!ticket.event_id || ticket.event_id === event.id) &&
+    (!ticket.ticket_type_id || !event.ticket_type_id || ticket.ticket_type_id === event.ticket_type_id) &&
+    (!ticket.status || ['active', 'issued', 'registered', 'valid', 'confirmed', 'approved'].includes(text(ticket.status).toLowerCase())) &&
+    ticket.registration_needed !== true && !ticket.error && (!ticket.event_registration_link || !!text(ticket.event_join_link));
+}
+
 // Looks for an existing ticket for this email so a repeat sign-up doesn't trigger another
 // confirmation email. Returns true, false, or null when Zoom wouldn't answer (registration then
 // goes ahead, because a missed sign-up is worse than a second email).
@@ -72,35 +88,38 @@ async function hasExistingTicket(event, email, accessToken) {
       headers: { authorization: `Bearer ${accessToken}` },
     });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) {
+    if (!response.ok || body?.error || body?.errors?.length) {
       console.error('ticket_lookup_failed', JSON.stringify({ event_id: event.id, status: response.status, zoom: zoomErrorSummary(body) }));
       return null;
     }
-    const tickets = Array.isArray(body.tickets) ? body.tickets : [];
-    return tickets.some(ticket => String(ticket?.email || '').toLowerCase() === email);
+    const tickets = Array.isArray(body?.tickets) ? body.tickets : [];
+    return tickets.some(ticket => confirmedTicket(ticket, event, email) &&
+      (!event.ticket_type_id || ticket.ticket_type_id === event.ticket_type_id));
   } catch {
     console.error('ticket_lookup_failed', JSON.stringify({ event_id: event.id, status: null }));
     return null;
   }
 }
 
-// Remembers completed sign-ups (as a one-way hash of event + email, no personal data) so a repeat
+// Only trust this version's verified event/email claims. The previous worker
+// could mark an empty response or an unrelated conflict as registered.
+// Remembers completed sign-ups by a pseudonymous key so a repeat
 // sign-up doesn't reach Zoom again and trigger another confirmation email. Works even when the Zoom
 // app isn't allowed to list tickets. Failures here never block a registration.
 const REMEMBER_SECONDS = 60 * 60 * 24; // 24 hours: catches repeat clicks without blocking a later re-registration
-async function rememberedKey(env, key) {
-  try { return env.WEBINAR_ROUTES ? (await env.WEBINAR_ROUTES.get(`registered:${key}`)) !== null : false; } catch { return false; }
+async function rememberedKey(env, key, event) {
+  try { return env.WEBINAR_ROUTES ? (await env.WEBINAR_ROUTES.get(`registered:${key}`)) === `verified-ticket-v1:${event.ticket_type_id || ''}` : false; } catch { return false; }
 }
-async function remember(env, key) {
-  try { if (env.WEBINAR_ROUTES) await env.WEBINAR_ROUTES.put(`registered:${key}`, '1', { expirationTtl: REMEMBER_SECONDS }); } catch { /* ignore */ }
+async function remember(env, key, event) {
+  try { if (env.WEBINAR_ROUTES) await env.WEBINAR_ROUTES.put(`registered:${key}`, `verified-ticket-v1:${event.ticket_type_id || ''}`, { expirationTtl: REMEMBER_SECONDS }); } catch { /* ignore */ }
 }
 
-async function createZoomTicket(data, event, source, env) {
+async function createZoomTicket(data, event, source, env, page) {
   const ticketKey = await stableExternalTicketId(event.id, data.email);
-  if (await rememberedKey(env, ticketKey)) return 'already_registered';
+  if (await rememberedKey(env, ticketKey, event)) return 'already_registered';
   const accessToken = await zoomAccessToken(env);
   if (await hasExistingTicket(event, data.email, accessToken) === true) {
-    await remember(env, ticketKey);
+    await remember(env, ticketKey, event);
     return 'already_registered';
   }
   const ticket = {
@@ -117,6 +136,10 @@ async function createZoomTicket(data, event, source, env) {
       { title: event.consent_question, answer: 'Yes' },
     ],
   };
+  if (guestEvents.has(page) && guestEvents.get(page) === event.id) {
+    ticket.fast_join = true;
+    ticket.registration_needed = false;
+  }
   if (event.ticket_type_id) ticket.ticket_type_id = event.ticket_type_id;
 
   const response = await fetch(`https://api.zoom.us/v2/zoom_events/events/${encodeURIComponent(event.id)}/tickets?validation_level=standard`, {
@@ -125,10 +148,24 @@ async function createZoomTicket(data, event, source, env) {
     body: JSON.stringify({ registration_source: source, tickets: [ticket] }),
   });
   const body = await response.json().catch(() => ({}));
-  const errors = Array.isArray(body.errors) ? body.errors : [];
-  if (response.ok && errors.length === 0) { await remember(env, ticketKey); return 'created'; }
-  const detail = JSON.stringify(body).toLowerCase();
-  if (response.status === 409 || detail.includes('already') || detail.includes('duplicate')) { await remember(env, ticketKey); return 'duplicate'; }
+  const errors = Array.isArray(body?.errors) ? body.errors : [];
+  const returned = Array.isArray(body?.tickets) ? body.tickets : [];
+  if (response.ok && !body?.error && (body?.errors == null || (Array.isArray(body.errors) && errors.length === 0)) &&
+      returned.length === 1 && confirmedTicket(returned[0], event, data.email) &&
+      (!returned[0].external_ticket_id || returned[0].external_ticket_id === ticketKey)) {
+    await remember(env, ticketKey, event);
+    return 'created';
+  }
+  // A 409 or wording such as "duplicate custom questions" proves nothing.
+  // Reconcile a possible repeat with the same event and email. Never repost.
+  if (response.status === 409 || /already registered|duplicate|already exists/i.test(JSON.stringify(body)) ||
+      (response.ok && errors.length === 0)) {
+    if (await hasExistingTicket(event, data.email, accessToken) === true) {
+      await remember(env, ticketKey, event);
+      return 'already_registered';
+    }
+    throw new ZoomError('ZOOM_UNCONFIRMED', response.status, body);
+  }
   if (response.status === 429) throw new ZoomError('ZOOM_BUSY', response.status, body);
   if (response.status < 500 || errors.length > 0) throw new ZoomError('ZOOM_REJECTED', response.status, body);
   throw new ZoomError('ZOOM_UNAVAILABLE', response.status, body);
@@ -137,7 +174,7 @@ async function createZoomTicket(data, event, source, env) {
 // Keep logs useful without storing names or emails: Zoom's codes only, never its full message.
 function zoomErrorSummary(body) {
   if (!body || typeof body !== 'object') return null;
-  const errors = Array.isArray(body.errors) ? body.errors : [];
+  const errors = Array.isArray(body?.errors) ? body.errors : [];
   return { code: body.code ?? null, error_codes: errors.map(e => e?.code ?? e?.error_code ?? null).slice(0, 10) };
 }
 
@@ -194,13 +231,16 @@ export async function handleRegistration(request, env, pageKeyValue, events = EV
   const source = registrationSource(text(raw.registration_source) || text(raw.event?.registration_source) || event.registration_source);
 
   try {
-    const outcome = await createZoomTicket(data, event, source, env);
+    const outcome = await createZoomTicket(data, event, source, env, pageKeyValue);
     console.log('registration_ok', JSON.stringify({ page: pageKeyValue, event_id: event.id, outcome, source }));
-    return json({ ok: true });
+    return json({ ok: true, ticket_confirmed: true });
   } catch (error) {
     console.error('registration_failed', JSON.stringify({
       page: pageKeyValue, event_id: event.id, code: error.message, status: error.status ?? null, zoom: zoomErrorSummary(error.body),
     }));
+    if (error.message === 'ZOOM_UNCONFIRMED') {
+      return json({ message: 'We could not confirm your ticket. Please check your email for a joining link before trying again.' }, 503);
+    }
     if (error.message === 'ZOOM_REJECTED') {
       return json({ message: 'Zoom could not accept these details. Please check them and try again.' }, 422);
     }
